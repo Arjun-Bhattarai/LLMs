@@ -1,18 +1,18 @@
 {
-  "400K": {
-    "checkpoint": "checkpoints\\gpt2_wikitext_500k.pt",
-    "global_step": 500000,
-    "training_loss": 3.6270060539245605,
-    "validation_loss_from_checkpoint": 2.5803845643997194,
-    "comparison_validation_loss": 2.5802734375,
-    "comparison_perplexity": 13.200747245531108
-  },
-  "500K": {
+  "650K": {
     "checkpoint": "checkpoints\\gpt2_wikitext_650k.pt",
     "global_step": 650000,
     "training_loss": 2.6819944381713867,
     "validation_loss_from_checkpoint": 2.577869379520416,
     "comparison_validation_loss": 2.577587890625,
     "comparison_perplexity": 13.165343580397417
+  },
+  "800K": {
+    "checkpoint": "checkpoints\\gpt2_wikitext_800k.pt",
+    "global_step": 800000,
+    "training_loss": 3.2762556076049805,
+    "validation_loss_from_checkpoint": 2.578977382183075,
+    "comparison_validation_loss": 2.579052734375,
+    "comparison_perplexity": 13.184642883438501
   }
 }

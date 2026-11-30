@@ -17,8 +17,8 @@ from llm.gpt.model import GPTModel
 
 
 CHECKPOINTS = {
-    "650K": Path("checkpoints/gpt2_wikitext_650k.pt"), 
-    "800K": Path("checkpoints/gpt2_wikitext_800k.pt"),
+    "800K": Path("checkpoints/gpt2_wikitext_800k.pt"), 
+    "950K": Path("checkpoints/gpt2_wikitext_950k.pt"),
 } 
 
 VALIDATION_PATH = Path(

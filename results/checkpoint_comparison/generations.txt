@@ -1,32 +1,35 @@
 Prompt: The history of the world
 
-[650K]
-The history of the world 's most significant natural resources is well known . In the mid @-@ 19th century , the Chinese steamer Su Ming ( 風汉 ) was steaming around the Yangtze River from Peking to the Red Sea . She was discovered off the coast of the Yellow Mountains in 1857 . It had a cargo of gold , copper , iron , and silver in it
-
 [800K]
 The history of the world , the West Indies have been the world 's leading colonial power since independence , and were at the time the most powerful nation in the world . The West Indies became the most powerful colonial power in the world during the 18th and 19th centuries , but had little control over the development of the economy and the country 's economy . 
 
 
  In 1868 , the British colonial government in the
 
+[950K]
+The history of the world 's most significant science @-@ fiction adventure and science @-@ fiction franchise . The series has been nominated for fourteen awards , winning three and one respectively . The series also won five awards at the Science Fiction Conventions , including the Hugo Award for Best Dramatic Series . All of the series ' best @-@ selling books cover themes from the story at the ends of the books in many
+
 ================================================================================
 
 Prompt: The development of modern science
 
-[650K]
-The development of modern science fiction was marked by the rise of the science fiction genre in the 1970s , and the rise of the science fiction fandom ( which also included the X @-@ Files ) . The popularity of science fiction was first noted by Alan Silberstein in his novel The X @-@ Files in 1978 , and has continued to gain popularity . In the early 1990s , the popularity of the science fiction
-
 [800K]
 The development of modern science fiction was marked by the rise of the science fiction genre in the 1970s , and the rise of the science fiction fandom ( which also included the X @-@ Files ) . The popularity of science fiction was first noted by Alan Silberstein in his novel The X @-@ Files in 1978 , and has continued to gain popularity . In the early 1990s , the popularity of the science fiction
+
+[950K]
+The development of modern science fiction was marked by the rise of the science fiction genre in the 1970s , and the rise of the science fiction fandom ( which also included the X @-@ Files ) . The popularity of science fiction was first noted by Alan Silberstein in his novel The X @-@ Files in 1978 , and has continued to gain popularity . In the early 1990s , the popularity of the genre in
 
 ================================================================================
 
 Prompt: In the future, technology will
 
-[650K]
-In the future, technology will enable the production of high @-@ performance weapons and armor @-@ piercing weapons . The United States Air Force has already begun building a system for the production of such weapons . The United States Army has also begun building high @-@ performance high @-@ explosive missiles . All of these technologies are based on military @-@ capable weapons and are already at or near the capability levels in many
-
 [800K]
+In the future, technology will enable the production of high @-@ performance weapons and armor @-@ piercing weapons . The United States Air Force has already begun building a system for detecting and tracking such items . The U.S. Navy is working on an airborne capability called the " M @-@ 28 " , which will detect and track missiles as well as naval ships and aircraft . 
+
+
+ = = = = Advanced
+
+[950K]
 In the future, technology will enable the production of high @-@ performance weapons and armor @-@ piercing weapons . The United States Air Force has already begun building a system for detecting and tracking such items . The U.S. Navy is working on an airborne capability called the " M @-@ 28 " , which will detect and track missiles as well as naval ships and aircraft . 
 
 

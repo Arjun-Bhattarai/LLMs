@@ -8,7 +8,7 @@ from llm.inference.gpt2_pipeline import GPT2Pipeline
 USE_TRAINED_MODEL = True
 
 CHECKPOINT_PATH = (
-    "checkpoints/gpt2_wikitext_800k.pt"
+    "checkpoints/gpt2_wikitext_1M.pt"
 )
 
 

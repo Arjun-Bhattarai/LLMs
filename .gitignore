@@ -81,6 +81,38 @@ __pycache__/
 
 *.zip
 
+# Dataset contents and generated reports under data/. Keep project code,
+# documentation, notebooks, and configuration eligible for tracking.
+data/**/*.jsonl
+data/**/*.jsonl.*
+data/**/*.csv
+data/**/*.tsv
+data/**/*.parquet
+data/**/*.arrow
+data/**/*.feather
+data/**/*.gz
+data/**/*.pkl
+data/**/*.pickle
+data/**/*.npy
+data/**/*.npz
+data/**/*.h5
+data/**/*.hdf5
+data/**/train.*
+data/**/validation.*
+data/**/dataset_report.*
+data/**/quality_report.*
+data/**/cleaning_report.*
+data/**/language_distribution.json
+data/**/samples.json
+
+# Downloaded or generated dataset directories (including reports and samples).
+data/oasst1_raw/
+data/oasst1_english/
+data/sft/
+data/sft_clean/
+data/sft_cleaned/
+data/bilingual_sft/
+
 # Dataset folders
 sms_spam_collection/
 

@@ -56,13 +56,13 @@ class TransformerBlock(nn.Module):
 
         self.drop_shortcut = nn.Dropout(cfg["drop_rate"])
 
-    def forward(self, x):
+    def forward(self, x, attention_mask=None):
 
         # Attention block
         shortcut = x
 
         x = self.norm1(x)
-        x = self.att(x)
+        x = self.att(x, attention_mask=attention_mask)
         x = self.drop_shortcut(x)
         x = x + shortcut
 

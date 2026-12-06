@@ -33,9 +33,19 @@ class GPTModel(nn.Module):
             bias=False,
         )
 
-    def forward(self, in_idx):
+    def forward(self, in_idx, attention_mask=None):
 
         batch_size, seq_len = in_idx.shape
+        if seq_len > self.pos_emb.num_embeddings:
+            raise ValueError(
+                f"Sequence length {seq_len} exceeds model context length "
+                f"{self.pos_emb.num_embeddings}"
+            )
+        if attention_mask is not None and attention_mask.shape != (batch_size, seq_len):
+            raise ValueError(
+                f"attention_mask must have shape {(batch_size, seq_len)}, "
+                f"got {tuple(attention_mask.shape)}"
+            )
 
         tok_embeds = self.tok_emb(in_idx)
 
@@ -50,7 +60,11 @@ class GPTModel(nn.Module):
 
         x = self.drop_emb(x)
 
-        x = self.trf_blocks(x)
+        if attention_mask is None:
+            x = self.trf_blocks(x)
+        else:
+            for block in self.trf_blocks:
+                x = block(x, attention_mask=attention_mask)
 
         x = self.final_norm(x)
 

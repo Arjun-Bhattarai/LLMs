@@ -81,8 +81,8 @@ __pycache__/
 
 *.zip
 
-# Dataset contents and generated reports under data/. Keep project code,
-# documentation, notebooks, and configuration eligible for tracking.
+# Keep dataset ignores scoped to data/; do not ignore all *.jsonl files.
+# This keeps source/config JSONL eligible for tracking.
 data/**/*.jsonl
 data/**/*.jsonl.*
 data/**/*.csv
@@ -115,6 +115,12 @@ data/bilingual_sft/
 
 # Dataset folders
 sms_spam_collection/
+
+# Kaggle upload code and documentation are tracked; keep bundled assets local.
+/kaggle_upload/checkpoints/
+/kaggle_upload/data/
+/kaggle_upload/tokenizer_cache/
+/kaggle_upload/results/
 
 # Dataset files
 train.csv
@@ -153,4 +159,5 @@ mlruns/
 
 
 data/*.parquet
+# Downloaded WikiText corpus files are local training data.
 data/wikitext-103/*

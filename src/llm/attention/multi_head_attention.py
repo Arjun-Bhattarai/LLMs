@@ -49,10 +49,29 @@ class MultiHeadAttention(nn.Module):
             ),
         )
 
-    def forward(self, x):
+    def _build_attention_mask(self, attention_mask, batch_size, num_tokens, device):
+        """Combine causal masking with a (B, T) key-padding mask."""
+        if attention_mask.shape != (batch_size, num_tokens):
+            raise ValueError(
+                f"attention_mask must have shape {(batch_size, num_tokens)}, "
+                f"got {tuple(attention_mask.shape)}"
+            )
+        causal = ~self.mask.bool()[:num_tokens, :num_tokens]
+        key_valid = attention_mask.to(device=device, dtype=torch.bool).unsqueeze(1).unsqueeze(2)
+        combined = causal.unsqueeze(0).unsqueeze(0) & key_valid
+        # Ensure no query row is completely masked (which would produce NaNs in softmax).
+        no_valid_keys = ~combined.any(dim=-1, keepdim=True)
+        if torch.any(no_valid_keys):
+            diag = torch.eye(num_tokens, dtype=torch.bool, device=device).unsqueeze(0).unsqueeze(0)
+            combined = combined | (no_valid_keys & diag)
+        return combined
+
+    def forward(self, x, attention_mask=None):
         """
         Input:
             x: (batch_size, num_tokens, d_in)
+            attention_mask: optional boolean/0-1 tensor of shape (batch_size, num_tokens)
+                            where True/1 marks valid tokens and False/0 marks padding.
 
         Output:
             context_vec: (batch_size, num_tokens, d_out)
@@ -98,19 +117,28 @@ class MultiHeadAttention(nn.Module):
         keys = keys.transpose(1, 2)
         values = values.transpose(1, 2)
 
+        combined_mask = (
+            self._build_attention_mask(attention_mask, batch_size, num_tokens, x.device)
+            if attention_mask is not None
+            else None
+        )
+
         # PyTorch SDPA selects an efficient backend when available. Its causal
         # mask and dropout behavior match the explicit implementation below.
         if hasattr(torch.nn.functional, "scaled_dot_product_attention"):
             context_vec = torch.nn.functional.scaled_dot_product_attention(
                 queries, keys, values,
-                attn_mask=None,
+                attn_mask=combined_mask,
                 dropout_p=self.dropout.p if self.training else 0.0,
-                is_causal=True,
+                is_causal=combined_mask is None,
             )
         else:
             scores = queries @ keys.transpose(2, 3)
-            mask = self.mask.bool()[:num_tokens, :num_tokens]
-            scores = scores.masked_fill(mask, -torch.inf)
+            if combined_mask is not None:
+                scores = scores.masked_fill(~combined_mask, -torch.inf)
+            else:
+                mask = self.mask.bool()[:num_tokens, :num_tokens]
+                scores = scores.masked_fill(mask, -torch.inf)
             weights = torch.softmax(scores / (self.head_dim ** 0.5), dim=-1)
             weights = self.dropout(weights)
             context_vec = weights @ values

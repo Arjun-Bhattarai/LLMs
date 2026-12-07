@@ -51,6 +51,7 @@ logs/
 # Python cache / test artifacts
 
 .pytest_cache/
+.pytest-tmp-*/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -106,6 +107,7 @@ data/**/language_distribution.json
 data/**/samples.json
 
 # Downloaded or generated dataset directories (including reports and samples).
+/data/evaluation/
 data/oasst1_raw/
 data/oasst1_english/
 data/sft/
@@ -157,6 +159,8 @@ runs/
 wandb/
 mlruns/
 
+# Generated reports, review queues, and evaluation outputs
+/results/
 
 data/*.parquet
 # Downloaded WikiText corpus files are local training data.

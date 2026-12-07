@@ -7,7 +7,7 @@ This project focuses on understanding the internal mechanics of modern LLMs rath
 The project ultimately takes the custom GPT-2-compatible architecture, loads **OpenAI GPT-2 124M pretrained weights**, and performs **continued pretraining on WikiText-103**.
 
 > This repository is an educational GPT-2 implementation and experimentation
-> project. It is designed to make the training pipeline understandable and
+> project. It is designed to make the training pipeline understandable and.
 > reproducible, not to compete with production-scale foundation models.
 
 ## 📚 Contents

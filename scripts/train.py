@@ -1,4 +1,15 @@
 
+import sys
+
+if "--help" in sys.argv or "-h" in sys.argv:
+    print(
+        "Usage: python scripts/train.py\n"
+        "Legacy WikiText continued-pretraining script; configuration is via "
+        "environment variables and constants in this file. It accepts no "
+        "CLI arguments and starts training immediately when run without --help."
+    )
+    raise SystemExit(0)
+
 import time
 import math
 import os

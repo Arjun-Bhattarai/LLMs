@@ -15,12 +15,15 @@ from llm.preprocessing.sft_dataset import (
     SFTConversationDataset,
 )
 from llm.training.checkpoint import save_checkpoint
+import llm.training.sft_trainer as sft_trainer_module
 from llm.training.sft_trainer import (
     build_cosine_scheduler,
     build_sft_dataloader,
     build_sft_optimizer,
     calc_sft_loss_batch,
     evaluate_sft_model,
+    format_chat_prompt,
+    generate_sft_response,
     load_sft_jsonl,
     train_sft,
 )
@@ -65,6 +68,48 @@ def _sample_conversations() -> list[dict]:
             ],
         },
     ]
+
+
+def _save_inconsistent_sft_checkpoint(
+    checkpoint_path,
+    config,
+    training_config,
+    *,
+    total_steps=2,
+    warmup_steps=0,
+    min_lr_ratio=0.1,
+    global_step=1,
+    optimizer_step=0,
+):
+    model = GPTModel(config)
+    optimizer = build_sft_optimizer(model)
+    parameter = next(model.parameters())
+    optimizer.state[parameter] = {
+        "step": torch.tensor(float(optimizer_step)),
+        "exp_avg": torch.zeros_like(parameter),
+        "exp_avg_sq": torch.zeros_like(parameter),
+    }
+    scheduler = build_cosine_scheduler(
+        optimizer,
+        total_steps=total_steps,
+        warmup_steps=warmup_steps,
+        min_lr_ratio=min_lr_ratio,
+    )
+    scheduler.last_epoch = global_step
+    save_checkpoint(
+        model=model,
+        optimizer=optimizer,
+        scheduler=scheduler,
+        epoch=0,
+        global_step=global_step,
+        config=config,
+        path=checkpoint_path,
+        extra_state={
+            "pipeline": "bilingual_sft",
+            "successful_optimizer_updates": global_step,
+            "training_config": training_config,
+        },
+    )
 
 
 def test_assistant_only_loss_masking():
@@ -384,10 +429,28 @@ def test_init_from_pretrained_and_resume_sft_checkpoint(tmp_path):
     with torch.no_grad():
         pretrained_model.tok_emb.weight.fill_(0.125)
     pretrained_opt = build_sft_optimizer(pretrained_model, lr=1e-6)
+    pretrained_param = pretrained_model.tok_emb.weight
+    pretrained_opt.state[pretrained_param] = {
+        "step": torch.tensor(17.0),
+        "exp_avg": torch.zeros_like(pretrained_param),
+        "exp_avg_sq": torch.zeros_like(pretrained_param),
+    }
+    pretrained_sched = build_cosine_scheduler(
+        pretrained_opt,
+        total_steps=100,
+    )
+    pretrained_sched.last_epoch = 17
+
+    class PretrainedScaler:
+        def state_dict(self):
+            return {"scale": 8192.0}
+
     pretrained_path = tmp_path / "gpt2_wikitext_1M_synth.pt"
     save_checkpoint(
         model=pretrained_model,
         optimizer=pretrained_opt,
+        scaler=PretrainedScaler(),
+        scheduler=pretrained_sched,
         epoch=50,
         global_step=1_000_000,
         train_loss=2.4,
@@ -431,6 +494,12 @@ def test_init_from_pretrained_and_resume_sft_checkpoint(tmp_path):
     assert saved_meta["global_step"] == 1
     assert saved_meta["extra_state"]["pipeline"] == "bilingual_sft"
     assert saved_meta["extra_state"]["assistant_tokens_seen"] > 0
+    assert max(
+        int(state["step"].item())
+        for state in saved_meta["optimizer_state_dict"]["state"].values()
+    ) == 1
+    assert saved_meta["scheduler_state_dict"]["last_epoch"] == 1
+    assert saved_meta["scaler_state_dict"] == {}
 
     # Phase 2: resume into fresh model/optimizer/scheduler up to step 2.
     resumed_model = GPTModel(cfg)
@@ -463,6 +532,111 @@ def test_init_from_pretrained_and_resume_sft_checkpoint(tmp_path):
 
     val_loss, val_tokens = evaluate_sft_model(resumed_model, val_loader, "cpu", eval_iter=2)
     assert torch.isfinite(torch.tensor(val_loss)) and val_tokens > 0
+
+
+def test_resume_rejects_optimizer_step_mismatch_before_restoring_state(tmp_path):
+    config = _tiny_config(64)
+    train_loader = _accounting_train_loader(batch_size=1)
+    training_config = {
+        "gradient_accumulation_steps": 1,
+        "train_batches_per_epoch": len(train_loader),
+        "train_batch_size": 1,
+        "dataloader_seed": None,
+    }
+    checkpoint_path = tmp_path / "inconsistent.pt"
+    _save_inconsistent_sft_checkpoint(
+        checkpoint_path,
+        config,
+        training_config,
+    )
+
+    model = GPTModel(config)
+    original_model_state = {
+        key: value.clone() for key, value in model.state_dict().items()
+    }
+    optimizer = build_sft_optimizer(model)
+    scheduler = build_cosine_scheduler(
+        optimizer,
+        total_steps=2,
+        warmup_steps=0,
+        min_lr_ratio=0.1,
+    )
+
+    with pytest.raises(ValueError, match="optimizer parameter step counters"):
+        train_sft(
+            model=model,
+            train_loader=train_loader,
+            val_loader=None,
+            optimizer=optimizer,
+            device=torch.device("cpu"),
+            num_epochs=1,
+            max_steps=2,
+            config=config,
+            resume_from_checkpoint=checkpoint_path,
+            scheduler=scheduler,
+            use_amp=False,
+        )
+
+    for key, value in model.state_dict().items():
+        assert torch.equal(value, original_model_state[key])
+
+
+def test_resume_refuses_legacy_checkpoint_without_sft_state_metadata(tmp_path):
+    config = _tiny_config(64)
+    train_loader = _accounting_train_loader(batch_size=1)
+    training_config = {
+        "gradient_accumulation_steps": 1,
+        "train_batches_per_epoch": len(train_loader),
+        "train_batch_size": 1,
+        "dataloader_seed": None,
+    }
+    checkpoint_path = tmp_path / "legacy_sft.pt"
+    _save_inconsistent_sft_checkpoint(
+        checkpoint_path,
+        config,
+        training_config,
+        optimizer_step=1,
+    )
+    checkpoint = torch.load(
+        checkpoint_path,
+        map_location="cpu",
+        weights_only=False,
+    )
+    checkpoint["extra_state"] = {
+        "pipeline": "bilingual_sft",
+        "assistant_tokens_seen": 12,
+    }
+    torch.save(checkpoint, checkpoint_path)
+
+    model = GPTModel(config)
+    original_model_state = {
+        key: value.clone() for key, value in model.state_dict().items()
+    }
+    optimizer = build_sft_optimizer(model)
+    scheduler = build_cosine_scheduler(
+        optimizer,
+        total_steps=2,
+        warmup_steps=0,
+        min_lr_ratio=0.1,
+    )
+
+    with pytest.raises(ValueError, match="successful optimizer-update metadata"):
+        train_sft(
+            model=model,
+            train_loader=train_loader,
+            val_loader=None,
+            optimizer=optimizer,
+            device=torch.device("cpu"),
+            num_epochs=1,
+            max_steps=2,
+            config=config,
+            resume_from_checkpoint=checkpoint_path,
+            scheduler=scheduler,
+            use_amp=False,
+        )
+
+    for key, value in model.state_dict().items():
+        assert torch.equal(value, original_model_state[key])
 
 
 def test_load_sft_jsonl_and_cli_smoke(tmp_path, monkeypatch):
@@ -520,3 +694,336 @@ def test_load_sft_jsonl_and_cli_smoke(tmp_path, monkeypatch):
     assert res["global_step"] == 1
     assert out_ckpt.exists()
     assert metrics_csv.exists()
+
+
+def test_auto_resume_refuses_incompatible_checkpoint_without_fallback(
+    tmp_path,
+    monkeypatch,
+):
+    train_jsonl = tmp_path / "train.jsonl"
+    val_jsonl = tmp_path / "val.jsonl"
+    conversations = _sample_conversations()
+    train_jsonl.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in conversations) + "\n",
+        encoding="utf-8",
+    )
+    val_jsonl.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in conversations[:2]) + "\n",
+        encoding="utf-8",
+    )
+
+    scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import train_sft as train_sft_cli
+
+    tiny_config = _tiny_config(1024)
+    monkeypatch.setattr(train_sft_cli, "GPT_CONFIG_124M", tiny_config)
+    tokenizer = GPT2Tokenizer()
+    eot_id = tokenizer.encode(
+        "<|endoftext|>",
+        allowed_special={"<|endoftext|>"},
+    )[0]
+    train_dataset = SFTConversationDataset(
+        conversations,
+        tokenizer=tokenizer,
+        max_length=256,
+    )
+    train_loader = build_sft_dataloader(
+        train_dataset,
+        batch_size=2,
+        pad_id=eot_id,
+        context_length=256,
+        shuffle=True,
+        drop_last=False,
+        num_workers=0,
+        seed=42,
+        pin_memory=False,
+    )
+    training_config = {
+        "gradient_accumulation_steps": 1,
+        "train_batches_per_epoch": len(train_loader),
+        "train_batch_size": 2,
+        "dataloader_seed": 42,
+    }
+    checkpoint_path = tmp_path / "incompatible_auto_resume.pt"
+    _save_inconsistent_sft_checkpoint(
+        checkpoint_path,
+        tiny_config,
+        training_config,
+    )
+    original_checkpoint = checkpoint_path.read_bytes()
+
+    with pytest.raises(ValueError, match="optimizer parameter step counters"):
+        train_sft_cli.main(
+            [
+                "--train-path", str(train_jsonl),
+                "--val-path", str(val_jsonl),
+                "--init-checkpoint", str(tmp_path / "missing_pretrained.pt"),
+                "--checkpoint-path", str(checkpoint_path),
+                "--best-checkpoint-path", str(tmp_path / "best.pt"),
+                "--metrics-path", str(tmp_path / "metrics.csv"),
+                "--context-length", "256",
+                "--batch-size", "2",
+                "--grad-accum-steps", "1",
+                "--num-epochs", "1",
+                "--max-steps", "2",
+                "--warmup-steps", "0",
+                "--num-workers", "0",
+                "--no-amp",
+                "--auto-resume",
+            ]
+        )
+
+    assert checkpoint_path.read_bytes() == original_checkpoint
+    assert not (tmp_path / "best.pt").exists()
+    assert not (tmp_path / "metrics.csv").exists()
+
+
+def test_missing_pretrained_checkpoint_error_explains_how_to_supply_one(
+    tmp_path,
+    monkeypatch,
+):
+    train_jsonl = tmp_path / "train.jsonl"
+    val_jsonl = tmp_path / "val.jsonl"
+    conversations = _sample_conversations()
+    train_jsonl.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in conversations) + "\n",
+        encoding="utf-8",
+    )
+    val_jsonl.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in conversations[:2]) + "\n",
+        encoding="utf-8",
+    )
+
+    scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import train_sft as train_sft_cli
+
+    monkeypatch.setattr(train_sft_cli, "GPT_CONFIG_124M", _tiny_config(256))
+    missing_checkpoint = tmp_path / "missing_pretrained.pt"
+
+    with pytest.raises(FileNotFoundError) as error:
+        train_sft_cli.main(
+            [
+                "--train-path", str(train_jsonl),
+                "--val-path", str(val_jsonl),
+                "--init-checkpoint", str(missing_checkpoint),
+                "--checkpoint-path", str(tmp_path / "out.pt"),
+                "--best-checkpoint-path", str(tmp_path / "best.pt"),
+                "--metrics-path", str(tmp_path / "metrics.csv"),
+                "--context-length", "256",
+                "--batch-size", "1",
+                "--num-workers", "0",
+                "--no-amp",
+            ]
+        )
+
+    message = str(error.value)
+    assert str(missing_checkpoint.resolve()) in message
+    assert "--init-checkpoint PATH" in message
+    assert "No SFT checkpoint is substituted" in message
+
+
+def _accounting_train_loader(batch_size=1):
+    tokenizer = GPT2Tokenizer()
+    conversations = [
+        {
+            "messages": [
+                {"role": "user", "content": f"Question {index}?"},
+                {"role": "assistant", "content": f"Answer {index}."},
+            ]
+        }
+        for index in range(3)
+    ]
+    dataset = SFTConversationDataset(
+        conversations,
+        tokenizer=tokenizer,
+        max_length=64,
+    )
+    return build_sft_dataloader(
+        dataset,
+        batch_size=batch_size,
+        context_length=64,
+        shuffle=False,
+        pin_memory=False,
+    )
+
+
+def test_final_partial_accumulation_window_steps_scheduler_once():
+    config = _tiny_config(64)
+    model = GPTModel(config)
+    optimizer = build_sft_optimizer(model, lr=1e-3)
+    scheduler = build_cosine_scheduler(optimizer, total_steps=2)
+
+    result = train_sft(
+        model=model,
+        train_loader=_accounting_train_loader(),
+        val_loader=None,
+        optimizer=optimizer,
+        device=torch.device("cpu"),
+        num_epochs=1,
+        eval_freq=0,
+        scheduler=scheduler,
+        gradient_accumulation_steps=2,
+        use_amp=False,
+    )
+
+    assert result["batches_seen"] == 3
+    assert result["optimizer_windows"] == 2
+    assert result["global_step"] == 2
+    assert scheduler.last_epoch == 2
+
+
+def test_amp_skips_do_not_advance_optimizer_step_or_scheduler(monkeypatch):
+    class SkipFirstScaler:
+        def __init__(self, *args, **kwargs):
+            self.scale_value = 2.0
+            self.step_calls = 0
+
+        def scale(self, loss):
+            return loss
+
+        def unscale_(self, optimizer):
+            return None
+
+        def step(self, optimizer):
+            if self.step_calls > 0:
+                optimizer.step()
+            self.step_calls += 1
+
+        def update(self):
+            if self.step_calls == 1:
+                self.scale_value = 1.0
+
+        def get_scale(self):
+            return self.scale_value
+
+        def state_dict(self):
+            return {"scale": self.scale_value}
+
+    monkeypatch.setattr(
+        sft_trainer_module.torch.amp,
+        "GradScaler",
+        SkipFirstScaler,
+    )
+    config = _tiny_config(64)
+    model = GPTModel(config)
+    optimizer = build_sft_optimizer(model, lr=1e-3)
+    scheduler = build_cosine_scheduler(optimizer, total_steps=2)
+
+    result = train_sft(
+        model=model,
+        train_loader=_accounting_train_loader(),
+        val_loader=None,
+        optimizer=optimizer,
+        device=torch.device("cpu"),
+        num_epochs=1,
+        max_steps=1,
+        eval_freq=0,
+        scheduler=scheduler,
+        use_amp=False,
+    )
+
+    assert result["global_step"] == 1
+    assert result["optimizer_windows"] == 2
+    assert result["skipped_amp_updates"] == 1
+    assert scheduler.last_epoch == 1
+    assert all(parameter.grad is None for parameter in model.parameters())
+
+
+def test_validation_loss_is_weighted_by_supervised_tokens(monkeypatch):
+    model = nn.Linear(1, 1)
+    batches = [
+        {"loss": torch.tensor(1.0), "tokens": 1},
+        {"loss": torch.tensor(3.0), "tokens": 3},
+    ]
+
+    def fake_batch_loss(batch, _model, _device):
+        return batch["loss"], batch["tokens"]
+
+    monkeypatch.setattr(
+        sft_trainer_module,
+        "calc_sft_loss_batch",
+        fake_batch_loss,
+    )
+    loss, supervised_tokens = evaluate_sft_model(
+        model,
+        batches,
+        "cpu",
+    )
+
+    assert loss == 2.5
+    assert supervised_tokens == 4
+    assert model.training
+
+
+def test_sft_generation_uses_shared_prompt_and_restores_training_mode(monkeypatch):
+    config = _tiny_config(256)
+    model = GPTModel(config)
+    tokenizer = GPT2Tokenizer()
+    messages = [
+        {"role": "system", "content": "नेपालीमा जवाफ दिनुहोस्।"},
+        {"role": "user", "content": "नेपालको राजधानी कहाँ हो?"},
+    ]
+    eos_id = tokenizer.encode(
+        "<|endoftext|>",
+        allowed_special={"<|endoftext|>"},
+    )[0]
+    answer_id = tokenizer.encode("Hello")[0]
+    captured = {}
+
+    def fake_generate(
+        model,
+        idx,
+        max_new_tokens,
+        context_size,
+        temperature,
+        top_k,
+        eos_id,
+    ):
+        captured["prompt_ids"] = idx[0].tolist()
+        captured["max_new_tokens"] = max_new_tokens
+        captured["context_size"] = context_size
+        captured["eos_id"] = eos_id
+        trailing_id = tokenizer.encode(" ignored")[0]
+        return torch.cat(
+            (idx, idx.new_tensor([[answer_id, eos_id, trailing_id]])),
+            dim=1,
+        )
+
+    monkeypatch.setattr(sft_trainer_module, "generate", fake_generate)
+
+    answer = generate_sft_response(
+        model=model,
+        tokenizer=tokenizer,
+        messages=messages,
+        device=torch.device("cpu"),
+        max_new_tokens=100,
+    )
+
+    assert answer == "Hello"
+    assert captured["prompt_ids"] == tokenizer.encode(format_chat_prompt(messages))
+    assert captured["context_size"] == 256
+    assert captured["max_new_tokens"] == min(
+        100,
+        256 - len(captured["prompt_ids"]),
+    )
+    assert captured["eos_id"] == eos_id
+    assert model.training
+
+
+def test_sft_generation_context_error_restores_training_mode():
+    model = GPTModel(_tiny_config(4))
+    model.train()
+
+    with pytest.raises(ValueError, match="leaves no room"):
+        generate_sft_response(
+            model=model,
+            tokenizer=GPT2Tokenizer(),
+            messages=[{"role": "user", "content": "This prompt is too long."}],
+            device=torch.device("cpu"),
+        )
+
+    assert model.training

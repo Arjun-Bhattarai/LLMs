@@ -1,6 +1,16 @@
 import json
 import math
 import os
+import sys
+
+if "--help" in sys.argv or "-h" in sys.argv:
+    print(
+        "Usage: python scripts/evaluate.py\n"
+        "Legacy WikiText evaluation script; paths are constants in this file. "
+        "It accepts no CLI arguments and starts evaluation immediately when "
+        "run without --help."
+    )
+    raise SystemExit(0)
 
 import torch
 import tiktoken

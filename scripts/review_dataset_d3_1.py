@@ -38,6 +38,19 @@ GROUP_FILES = {
     "quality": "structural_quality_candidates.jsonl",
 }
 PRIORITY_GROUPS = ("mismatch", "translations", "quality", "unflagged")
+# Flags that make a record a poor early-review candidate under nepali-first
+# ordering. This is an ordering aid only: flagged records remain reviewable,
+# and ordering never implies a quality judgment or a decision.
+_HARD_FLAG_PENALTY = {
+    "standalone_nan_marker",
+    "unicode_replacement_character",
+    "control_character_candidate",
+    "possible_broken_translation",
+    "conversation_ends_with_user",
+    "adjacent_assistant_messages",
+    "adjacent_user_messages",
+    "possible_nonsensical_or_corrupted_text",
+}
 class HumanReviewError(ValueError):
     """Raised when review input or persisted session state is unsafe."""
 
@@ -474,19 +487,71 @@ def _sampled_unflagged(session: dict[str, Any]) -> set[str]:
     }
 
 
-def _iter_unflagged(
-    session: dict[str, Any],
-    limit: int,
-    seed: int,
-    filters: dict[str, Any],
+def _nepali_first_key(row: dict[str, Any]) -> tuple[int, int, str]:
+    """Deterministic ordering key for ``--order nepali-first`` (smaller is earlier).
+
+    Tier order follows the dataset priorities: natural Nepali Devanagari,
+    then genuine-looking code-switching candidates, Romanized Nepali,
+    English, then uncertain. Records carrying hard corruption/structure
+    flags are penalized (+10 tiers) so they surface later in a batch.
+    Within a tier, more assistant turns come first. This is presentation
+    ordering for human review only; it is not a quality score and never
+    creates a decision.
+    """
+    categories = set(_assistant_language_categories(row))
+    if "nepali_devanagari" in categories:
+        tier = 0
+    elif "nepali_english_mixed" in categories:
+        tier = 1
+    elif "romanized_nepali" in categories:
+        tier = 2
+    elif "english" in categories:
+        tier = 3
+    else:
+        tier = 4
+    if set(row.get("reasons", [])) & _HARD_FLAG_PENALTY:
+        tier += 10
+    record = row.get("record")
+    messages = record.get("messages") if isinstance(record, dict) else None
+    assistant_turns = (
+        sum(
+            1 for message in messages
+            if isinstance(message, dict) and message.get("role") == "assistant"
+        )
+        if isinstance(messages, list) else 0
+    )
+    return (tier, -assistant_turns, row["stable_conversation_id"])
+
+
+def _top_by_nepali_first(
+    candidates: Iterator[dict[str, Any]], limit: int
 ) -> list[dict[str, Any]]:
+    """Stream ``candidates`` keeping only the best ``limit`` by nepali-first key."""
+    heap: list[tuple[int, int, int, dict[str, Any]]] = []
+    counter = 0
+    for row in candidates:
+        tier, negative_turns, _sid = _nepali_first_key(row)
+        entry = (-tier, -negative_turns, counter, row)
+        counter += 1
+        if len(heap) < limit:
+            heapq.heappush(heap, entry)
+            continue
+        worst_tier, worst_turns = -heap[0][0], heap[0][1]
+        if (tier, negative_turns) < (worst_tier, -worst_turns):
+            heapq.heapreplace(heap, entry)
+    return sorted((entry[3] for entry in heap), key=_nepali_first_key)
+
+
+def _iter_unflagged_candidates(
+    session: dict[str, Any],
+    filters: dict[str, Any],
+) -> Iterator[dict[str, Any]]:
     flagged = _flagged_ids(session)
     sampled = _sampled_unflagged(session)
     line_ids = {
         (row["split"], row["source_line_number"]): row["stable_conversation_id"]
         for row in session["baseline_rows"]
     }
-    best: list[tuple[int, str, dict[str, Any]]] = []
     for split, key in (("train", "train"), ("validation", "validation")):
         if filters["split"] and filters["split"] != split:
             continue
@@ -533,15 +598,30 @@ def _iter_unflagged(
                     filters["source_dataset"],
                 ):
                     continue
-                rank = int.from_bytes(
-                    hashlib.sha256(f"{seed}:{sid}".encode("utf-8")).digest(),
-                    "big",
-                )
-                item = (-rank, sid, row)
-                if len(best) < limit:
-                    heapq.heappush(best, item)
-                elif rank < -best[0][0]:
-                    heapq.heapreplace(best, item)
+                yield row
+
+
+def _iter_unflagged(
+    session: dict[str, Any],
+    limit: int,
+    seed: int,
+    filters: dict[str, Any],
+    order: str = "file",
+) -> list[dict[str, Any]]:
+    if order == "nepali-first":
+        return _top_by_nepali_first(_iter_unflagged_candidates(session, filters), limit)
+    best: list[tuple[int, str, dict[str, Any]]] = []
+    for row in _iter_unflagged_candidates(session, filters):
+        sid = row["stable_conversation_id"]
+        rank = int.from_bytes(
+            hashlib.sha256(f"{seed}:{sid}".encode("utf-8")).digest(),
+            "big",
+        )
+        item = (-rank, sid, row)
+        if len(best) < limit:
+            heapq.heappush(best, item)
+        elif rank < -best[0][0]:
+            heapq.heapreplace(best, item)
     return [item[2] for item in sorted(best, key=lambda value: (-value[0], value[1]))]
 
 
@@ -555,9 +635,12 @@ def select_batch(
     status: str = "pending",
     source_dataset: str | None = None,
     seed: int = 1729,
+    order: str = "file",
 ) -> list[dict[str, Any]]:
     if group not in {*PRIORITY_GROUPS, "priority", "all"}:
         raise HumanReviewError(f"Invalid review group: {group}")
+    if order not in {"file", "nepali-first"}:
+        raise HumanReviewError(f"Invalid batch order: {order}")
     if not 1 <= limit <= 100:
         raise HumanReviewError("Batch size must be between 1 and 100")
     if split not in (None, "train", "validation"):
@@ -575,6 +658,23 @@ def select_batch(
         "source_dataset": source_dataset,
     }
     groups = PRIORITY_GROUPS if group in {"priority", "all"} else (group,)
+    if order == "nepali-first":
+        def _nepali_candidates() -> Iterator[dict[str, Any]]:
+            seen_ids: set[str] = set()
+            for current_group in groups:
+                if current_group == "unflagged":
+                    yield from _iter_unflagged_candidates(session, filters)
+                    continue
+                for row in _queue_rows(session, current_group):
+                    sid = row["stable_conversation_id"]
+                    if sid in seen_ids:
+                        continue
+                    seen_ids.add(sid)
+                    if _matches_filters(
+                        row, session, split, language, flags, status, source_dataset,
+                    ):
+                        yield row
+        return _top_by_nepali_first(_nepali_candidates(), limit)
     selected = []
     seen = set()
     for current_group in groups:
@@ -604,6 +704,23 @@ def select_batch(
     return selected
 
 
+def _decision_provenance(session: dict[str, Any], sid: str) -> tuple[str, str]:
+    """Label whose decision is currently shown: D3.1 human vs D3 AI baseline."""
+    event = session["latest_events"].get(sid)
+    if event is not None:
+        return (
+            "D3.1 HUMAN decision",
+            f"reviewer={event.get('reviewer')}, timestamp_utc={event.get('timestamp_utc')}",
+        )
+    baseline = session["baseline_by_id"].get(sid, {})
+    if baseline.get("decision") is not None:
+        return (
+            "D3 BASELINE (AI/heuristic suggestion, NOT a human decision)",
+            "from the Stage D3 baseline manifest",
+        )
+    return ("undecided (no D3 baseline or human decision)", "")
+
+
 def _render_record(row: dict[str, Any], session: dict[str, Any], emit: Callable[[str], None]) -> None:
     sid = row["stable_conversation_id"]
     manifest = session["baseline_by_id"][sid]
@@ -624,6 +741,8 @@ def _render_record(row: dict[str, Any], session: dict[str, Any], emit: Callable[
          (", ".join(_assistant_language_categories(row)) or "uncertain/none"))
     emit("Audit flags: " + (", ".join(row.get("reasons", [])) or "none (unflagged sample)"))
     emit(f"Existing decision: {current['decision'] or 'undecided'}")
+    provenance, provenance_detail = _decision_provenance(session, sid)
+    emit(f"Decision source: {provenance}" + (f" ({provenance_detail})" if provenance_detail else ""))
     emit(f"Existing reason: {current['reason'] or '(none)'}")
     record = row.get("record", {})
     messages = record.get("messages", [])
@@ -752,8 +871,10 @@ def review_active_batch(
                 emit("A non-empty reason is required.")
         previous = session["current"][sid]
         if previous["decision"] is not None:
+            provenance_label, _detail = _decision_provenance(session, sid)
             confirm = input_fn(
-                f"Current decision is {previous['decision']!r}. Replace it? [y/N]: "
+                f"Current decision is {previous['decision']!r} ({provenance_label}). "
+                "Replace it? [y/N]: "
             ).strip().lower()
             if confirm not in {"y", "yes"}:
                 active["position"] += 1
@@ -1017,6 +1138,17 @@ def _add_filter_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--source-dataset")
     parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument(
+        "--order",
+        choices=("file", "nepali-first"),
+        default="file",
+        help=(
+            "Batch ordering: 'file' (queue order; unflagged uses the seeded "
+            "sample) or 'nepali-first' (Nepali Devanagari, then mixed, "
+            "Romanized, English, uncertain; hard corruption flags last; "
+            "more assistant turns first). Ordering only -- never a decision."
+        ),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1072,6 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
             rows = select_batch(
                 session, args.group, args.limit, args.split, args.language,
                 args.audit_flag, args.status, args.source_dataset, args.seed,
+                order=args.order,
             )
             if not rows:
                 result = {"selected": 0, "message": "No matching records"}
@@ -1084,6 +1217,7 @@ def main(argv: list[str] | None = None) -> int:
                     "group": args.group, "split": args.split, "language": args.language,
                     "audit_flags": args.audit_flag, "status": args.status,
                     "source_dataset": args.source_dataset, "seed": args.seed,
+                    "order": args.order,
                 }
                 begin_batch(session, rows, args.group, filters)
                 result = review_active_batch(session, reviewer=args.reviewer)

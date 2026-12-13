@@ -7,7 +7,7 @@ This project focuses on understanding the internal mechanics of modern LLMs rath
 The project ultimately takes the custom GPT-2-compatible architecture, loads **OpenAI GPT-2 124M pretrained weights**, and performs **continued pretraining on WikiText-103**.
 
 > This repository is an educational GPT-2 implementation and experimentation
-> project. It is designed to make the training pipeline understandable and.
+> project. It is designed to make the training pipeline understandable and
 > reproducible, not to compete with production-scale foundation models.
 
 ## 📚 Contents
@@ -43,8 +43,12 @@ requirements.
 | --- | --- |
 | Learn the components | `notebooks/` |
 | Run continued pretraining locally | `scripts/train.py` |
-| Continue a Kaggle checkpoint | `continue_gpt2_training.ipynb` |
-| Generate text | `src/llm/inference/` and `scripts/inference.py` |
+| Continue a Kaggle WikiText checkpoint | `continue_gpt2_training.ipynb` |
+| Run bilingual SFT locally | `scripts/train_sft.py` |
+| Prepare/review bilingual SFT data | `scripts/dataset_review_d2.py` & `scripts/review_dataset_d3_1.py` |
+| Compare SFT/pretrained checkpoints | `scripts/compare_checkpoints.py` |
+| Run guarded Kaggle SFT pilot | `kaggle_sft_train.ipynb` (bundle in `kaggle_upload/`) |
+| Generate text / chat | `src/llm/inference/` and `scripts/inference.py` |
 | Run the test suite | `tests/` |
 
 The repository includes both instructional notebooks and reusable Python
@@ -855,6 +859,13 @@ tests/
 
 The project is structured so that individual components can be tested independently.
 
+Run the focused test suites cleanly (use `--basetemp` and isolated cache flags on restricted environments):
+
+```bash
+python -m pytest -q -p no:cacheprovider tests
+python -m pytest -q -p no:cacheprovider kaggle_upload/tests
+```
+
 ---
 
 # 📁 Project Structure
@@ -1100,8 +1111,54 @@ Automated Evaluation
 * GPT-2 124M architecture implemented and tested.
 * OpenAI GPT-2 weights loaded into the custom PyTorch model.
 * WikiText-103 continued pretraining completed for 10,000 steps.
-* Kaggle GPU continuation completed for 20,000 total steps.
-* Kaggle 30,000- and 50,000-step runs remain optional continuation targets.
+* Kaggle GPU WikiText continuation completed for 20,000 and 100,000 total steps.
+* Bilingual Nepali-English SFT pipeline (`src/llm/preprocessing/sft_dataset.py`, `src/llm/training/sft_trainer.py`, `scripts/train_sft.py`) implemented and verified with synthetic unit/integration tests.
+* Arbitrary-checkpoint comparison CLI (`scripts/compare_checkpoints.py`) and complete UTF-8 inference pipeline (`src/llm/inference/`) implemented and tested.
+* Synchronized Kaggle deployment bundle staged in `kaggle_upload/`.
+
+## 🇳🇵🇬🇧 Nepali-English Bilingual SFT Pipeline & Current Readiness
+
+The active development track extends the 124M-parameter GPT-2 model (50,257 BPE vocabulary, 1,024-token context) for **Nepali-English bilingual chat supervised fine-tuning**:
+
+* **Architecture & Attention Masking**: Preserves the custom GPT-2 124M architecture while supporting optional `(B, T)` key-padding `attention_mask` combined cleanly with causal masking inside `MultiHeadAttention` and `TransformerBlock`.
+* **Dataset Curation & Screening**: Source splits live under `data/bilingual_sft/` (118,014 training records; 4,377 validation records). Quality audits (`scripts/audit_bilingual_sft.py`, `scripts/audit_sft_markers.py`) identified translation noise, `<think>` monologues, system-prompt mismatches, and non-bilingual OASST1 entries, prompting a strict human-review curation pipeline (`scripts/dataset_review_d2.py`, `scripts/review_dataset_d3_1.py`, `scripts/triage_dataset_d3_2.py`).
+* **Supervised Fine-Tuning (`scripts/train_sft.py`)**:
+  * Formats multi-turn `system`/`user`/`assistant` conversations with `<|endoftext|>` termination and optional padding-aware attention masks.
+  * Masks prompt/system/user tokens with `-100` so cross-entropy loss applies strictly to assistant tokens with single causal next-token shifting in `SFTBatchAdapter`.
+  * Supports cosine decay + warmup, gradient accumulation, AMP mixed precision, atomic checkpointing, strict resume state validation (`--resume-from-checkpoint` / `--auto-resume`), and weight-only initialization (`--init-checkpoint`, starting fresh optimizer/scheduler state).
+* **Evaluation (`scripts/compare_checkpoints.py`)**: Evaluates arbitrarily named checkpoints (`--checkpoint LABEL=PATH` or `--checkpoints ... --labels ...`) on identical validation batches and fixed prompts (`data/evaluation/stage_b2_prompts.json`), reporting overall and per-language assistant loss/perplexity, UTF-8 completeness, EOS stopping, repetition, and prompt echo.
+* **Inference (`scripts/inference.py`)**: Interactive CLI using SFT turn serialization (`format_chat_prompt`), optional `--system-prompt`, context-window trimming, and UTF-8 boundary-safe token decoding.
+* **Kaggle Deployment Workflow (`kaggle_upload/`)**: Synchronized runtime bundle matching root SHA-256 hashes. `kaggle_sft_train.ipynb` implements a guarded pilot runner (`RUN_PILOT = False`) outputting under `/kaggle/working`, while `kaggle_sft_100k_train.ipynb` preserves the upstream PR #14 100K-step Kaggle training notebook reference.
+
+### Reproducible Commands
+
+```bash
+# Run bilingual SFT from approved weights (fresh optimizer state)
+python scripts/train_sft.py \
+  --train-path data/experiments/final_training_readiness/approved_build/train.jsonl \
+  --val-path data/experiments/final_training_readiness/approved_build/validation.jsonl \
+  --init-checkpoint checkpoints/gpt2_bilingual_sft_10k.pt \
+  --max-steps 300 --num-epochs 10000 \
+  --checkpoint-path checkpoints/gpt2_sft_pilot_latest.pt \
+  --best-checkpoint-path checkpoints/gpt2_sft_pilot_best.pt
+
+# Compare arbitrarily named checkpoints on a common validation subset
+python scripts/compare_checkpoints.py \
+  --checkpoint pretrained=kaggle_upload/checkpoints/gpt2_wikitext_1M.pt \
+  --checkpoint sft_10k=checkpoints/gpt2_bilingual_sft_10k.pt \
+  --checkpoint sft_100k=checkpoints/gpt2_bilingual_sft_100k.pt \
+  --validation-path data/bilingual_sft/validation.jsonl \
+  --eval-batches 20 --results-dir results/comparison_smoke
+
+# Interactive bilingual chat inference
+python scripts/inference.py --checkpoint checkpoints/gpt2_bilingual_sft_100k.pt --system-prompt "नेपालीमा उत्तर दिनुहोस्।"
+```
+
+### Current Limitations & Training Readiness Status
+
+* **Dataset Status — NOT READY**: As of the current audit, `data/experiments/final_training_readiness/approved_build/` contains **9 approved training records** and **0 approved validation records**; 121,874 source records remain unreviewed/needs-review. A systematic 200-record screening packet (`results/final_training_readiness/screening_sample_200.jsonl`) has been reviewed to document quality issues, without converting non-human screening assessments into human approvals.
+* **Kaggle Execution**: Bundle integrity and static notebook checks pass locally, but notebooks and training commands have **not** been executed on Kaggle GPUs in this environment.
+* **Final Training Guard**: Final SFT pilot/full training must remain paused (`RUN_PILOT = False`) until non-empty, leak-free, human-approved training and validation builds are generated.
 
 ### Original GPT-2 Experiment
 

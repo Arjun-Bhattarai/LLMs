@@ -7,9 +7,8 @@ from llm.gpt.model import GPTModel
 from llm.decoding.sampling import (
     generate,
     text_to_token_ids,
-    token_ids_to_text,
+    token_ids_to_text_complete,
 )
-from llm.weights.gpt2_loader import load_pretrained_gpt2
 
 
 class GPT2Pipeline:
@@ -35,10 +34,7 @@ class GPT2Pipeline:
             "cuda" if torch.cuda.is_available() else "cpu"
         )
 
-                # Load model
-        
         if checkpoint_path is not None:
-
             print(
                 f"Loading trained GPT-2 checkpoint: "
                 f"{checkpoint_path}"
@@ -51,26 +47,31 @@ class GPT2Pipeline:
                     "only GPT-2 124M."
                 )
 
-            config = GPT_CONFIG_124M.copy()
-
-            self.model = GPTModel(config)
-
             checkpoint = torch.load(
                 checkpoint_path,
-                map_location=self.device,
+                map_location="cpu",
                 weights_only=False,
             )
+            config = checkpoint.get("config") or GPT_CONFIG_124M.copy()
+            if not isinstance(config, dict):
+                raise ValueError("Checkpoint model config must be a dictionary.")
 
+            self.model = GPTModel(config)
             self.model.load_state_dict(
                 checkpoint["model_state_dict"]
             )
-
             self.model.to(self.device)
             self.model.eval()
+            self.config = config
+            self.checkpoint_metadata = {
+                key: checkpoint.get(key)
+                for key in ("global_step", "epoch", "train_loss", "val_loss")
+            }
+            del checkpoint
 
         else:
-
             print("Loading original pretrained GPT-2...")
+            from llm.weights.gpt2_loader import load_pretrained_gpt2
 
             self.model = load_pretrained_gpt2(
                 model_size=model_size,
@@ -78,15 +79,19 @@ class GPT2Pipeline:
                 device=self.device,
             )
 
-                # Tokenizer
-        
         self.tokenizer = tiktoken.get_encoding("gpt2")
-
-                # Context length
-        
-        self.context_length = (
-            self.model.pos_emb.weight.shape[0]
-        )
+        self.context_length = int(self.model.pos_emb.weight.shape[0])
+        self.last_generation_utf8_complete = True
+        self.eos_token_id = self.tokenizer.encode(
+            "<|endoftext|>",
+            allowed_special={"<|endoftext|>"},
+        )[0]
+        model_vocab_size = int(self.model.tok_emb.weight.shape[0])
+        if self.tokenizer.n_vocab != model_vocab_size:
+            raise ValueError(
+                f"Tokenizer vocabulary ({self.tokenizer.n_vocab}) does not match "
+                f"model vocabulary ({model_vocab_size})."
+            )
 
     def generate(
         self,
@@ -99,19 +104,64 @@ class GPT2Pipeline:
         """
         Generate text from a prompt.
         """
+        _, output_ids = self._generate_ids(
+            prompt,
+            max_new_tokens,
+            temperature,
+            top_k,
+            eos_id,
+        )
+        output_text, self.last_generation_utf8_complete = token_ids_to_text_complete(
+            output_ids,
+            self.tokenizer,
+            eos_id=self.eos_token_id if eos_id is None else eos_id,
+        )
+        return output_text
 
-        # Prompt → token IDs
-        token_ids = text_to_token_ids(
+    def generate_response(
+        self,
+        prompt,
+        max_new_tokens=50,
+        temperature=1.0,
+        top_k=50,
+        eos_id=None,
+    ):
+        """Return only the assistant continuation, not the serialized prompt."""
+        prompt_ids, output_ids = self._generate_ids(
+            prompt,
+            max_new_tokens,
+            temperature,
+            top_k,
+            eos_id,
+        )
+        generated_ids = output_ids[:, prompt_ids.shape[1]:]
+        response, self.last_generation_utf8_complete = token_ids_to_text_complete(
+            generated_ids,
+            self.tokenizer,
+            eos_id=self.eos_token_id if eos_id is None else eos_id,
+        )
+        return response.split("\nuser:", 1)[0].strip()
+
+    def _generate_ids(
+        self,
+        prompt,
+        max_new_tokens,
+        temperature,
+        top_k,
+        eos_id,
+    ):
+        if eos_id is None:
+            eos_id = self.eos_token_id
+
+        prompt_ids = text_to_token_ids(
             prompt,
             self.tokenizer,
         ).to(self.device)
 
-        # Generation
-        with torch.no_grad():
-
+        with torch.inference_mode():
             output_ids = generate(
                 model=self.model,
-                idx=token_ids,
+                idx=prompt_ids,
                 max_new_tokens=max_new_tokens,
                 context_size=self.context_length,
                 temperature=temperature,
@@ -119,9 +169,5 @@ class GPT2Pipeline:
                 eos_id=eos_id,
             )
 
-        # Token IDs → text
-        return token_ids_to_text(
-            output_ids,
-            self.tokenizer,
-        )
+        return prompt_ids, output_ids
 

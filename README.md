@@ -10,7 +10,7 @@ The project ultimately takes the custom GPT-2-compatible architecture, loads **O
 > project. It is designed to make the training pipeline understandable and
 > reproducible, not to compete with production-scale foundation models.
 
-## 📚 Contents
+## 📚 Contents:
 
 * [Highlights](#-highlights)
 * [Quick Start](#-quick-start)

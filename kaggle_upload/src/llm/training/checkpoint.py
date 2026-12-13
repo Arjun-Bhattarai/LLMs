@@ -3,6 +3,8 @@
 import os
 import random
 import tempfile
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import torch
@@ -90,13 +92,23 @@ def save_checkpoint(
 
 
 def load_checkpoint(
-    model, optimizer=None, scaler=None, path=None, device="cpu", scheduler=None,
+    model,
+    optimizer=None,
+    scaler=None,
+    path=None,
+    device: torch.device | str = "cpu",
+    scheduler=None,
     restore_rng=True,
+    checkpoint_validator: Callable[[dict[str, Any]], None] | None = None,
 ):
     """Restore a new or legacy checkpoint; missing legacy metadata is tolerated."""
     if path is None:
         raise ValueError("path is required")
     checkpoint = torch.load(path, map_location=device, weights_only=False)
+    if not isinstance(checkpoint, dict):
+        raise ValueError("Checkpoint contents must be a dictionary.")
+    if checkpoint_validator is not None:
+        checkpoint_validator(checkpoint)
     _unwrap(model).load_state_dict(checkpoint["model_state_dict"])
     if optimizer is not None and checkpoint.get("optimizer_state_dict") is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

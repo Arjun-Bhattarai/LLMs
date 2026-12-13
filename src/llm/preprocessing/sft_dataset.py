@@ -190,6 +190,7 @@ class SFTConversationDataset(Dataset):
         return prefix, units
 
     def _encode_conversation(self, conversation: Conversation) -> list[dict[str, torch.Tensor]]:
+        prefix, units = self._turn_units(conversation.messages)
         eot_id = self.tokenizer.encode("<|endoftext|>", allowed_special={"<|endoftext|>"})[0]
         full_ids, full_labels = self._encode_messages(conversation.messages)
         if len(full_ids) + 1 <= self.max_length:
@@ -201,7 +202,6 @@ class SFTConversationDataset(Dataset):
                 "source_id": conversation.source_id,
             }]
 
-        prefix, units = self._turn_units(conversation.messages)
         prefix_ids, prefix_labels = self._encode_messages(prefix)
         encoded_units = [self._encode_messages(unit) for unit in units]
 

@@ -6,6 +6,8 @@ import pytest
 from scripts import dataset_review_d2 as d2
 from scripts.review_dataset_d3_1 import (
     HumanReviewError,
+    _decision_provenance,
+    _render_record,
     begin_batch,
     build_progress_report,
     export_decisions,
@@ -318,6 +320,53 @@ def test_session_and_exports_refuse_accidental_overwrite(tmp_path):
     export_decisions(session, prefix)
     with pytest.raises(FileExistsError, match="already exists"):
         export_decisions(session, prefix)
+
+
+def test_render_distinguishes_human_decision_from_ai_baseline(tmp_path):
+    fixture = _fixture(tmp_path)
+    session = _session(fixture)
+    rows = select_batch(session, group="mismatch", limit=1)
+    sid = rows[0]["stable_conversation_id"]
+
+    label, _detail = _decision_provenance(session, sid)
+    assert label.startswith("D3 BASELINE")
+    assert "NOT a human decision" in label
+
+    lines = []
+    _render_record(rows[0], session, lines.append)
+    assert any("D3 BASELINE (AI/heuristic suggestion, NOT a human decision)" in line for line in lines)
+
+    save_decision(
+        session, sid, "include", "Reviewed the full conversation.", allow_replace=True
+    )
+    label, detail = _decision_provenance(session, sid)
+    assert label == "D3.1 HUMAN decision"
+    assert "reviewer=" in detail
+
+    lines = []
+    _render_record(rows[0], session, lines.append)
+    assert any("Decision source: D3.1 HUMAN decision" in line for line in lines)
+
+
+def test_nepali_first_ordering_prioritizes_nepali_and_defers_hard_flags(tmp_path):
+    fixture = _fixture(tmp_path)
+    session = _session(fixture)
+
+    ordered = select_batch(session, group="all", limit=3, split="train", order="nepali-first")
+    # Unflagged Nepali record first, then the English-assistant mismatch,
+    # with the possible_broken_translation record deferred by its hard flag.
+    assert [row["conversation_id"] for row in ordered] == [
+        "unflagged",
+        "mismatch",
+        "translation",
+    ]
+
+    # Default file ordering is unchanged.
+    filed = select_batch(session, group="all", limit=1, split="train")
+    assert filed[0]["conversation_id"] == "mismatch"
+
+    with pytest.raises(HumanReviewError, match="Invalid batch order"):
+        select_batch(session, group="all", limit=1, order="bogus")
 
 
 def test_changed_input_hash_blocks_resume(tmp_path):

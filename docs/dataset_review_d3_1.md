@@ -60,11 +60,28 @@ heuristics and is not ground truth.
 
 For each record the interface prints its composite key, source dataset, split,
 system instructions, all messages, language labels, audit flags, and current
-decision/reason. Enter `i`, `e`, or `n` for `include`, `exclude`, or
+decision/reason. It also prints the decision **source**: `D3.1 HUMAN decision`
+(with reviewer and timestamp) versus `D3 BASELINE (AI/heuristic suggestion,
+NOT a human decision)` — baseline suggestions must never be mistaken for
+prior human approval. Enter `i`, `e`, or `n` for `include`, `exclude`, or
 `needs_review`; enter a non-empty reason. `s` skips the record, and `q` pauses
 the batch. If a record already has a decision, the interface requires an
 explicit confirmation before changing it. Validation decisions remain
 validation-only; they are never copied into training.
+
+Batch ordering (`--order`, default `file`) can prioritize the records most
+likely to yield a Nepali-first dataset:
+
+```powershell
+python .\scripts\review_dataset_d3_1.py review --group unflagged --split train `
+  --language nepali_devanagari --order nepali-first --limit 50 --status pending
+```
+
+`nepali-first` orders by assistant-language heuristic (Nepali Devanagari,
+then mixed, Romanized, English, uncertain), defers records with hard
+corruption/structure flags, and prefers more assistant turns within a tier.
+Ordering is presentation only — never a quality score or a decision. See
+`docs/bilingual_dataset_readiness.md` for the recommended batch sequence.
 
 ### Example review interaction
 

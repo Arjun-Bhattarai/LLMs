@@ -7,7 +7,7 @@ from llm.gpt.config import GPT_CONFIG_124M
 from llm.decoding.sampling import (
     generate,
     text_to_token_ids,
-    token_ids_to_text,
+    token_ids_to_text_complete,
 )
 
 
@@ -61,6 +61,11 @@ class GPTPipeline:
 
         # GPT-2 tokenizer
         self.tokenizer = tiktoken.get_encoding("gpt2")
+        self.eos_token_id = self.tokenizer.encode(
+            "<|endoftext|>",
+            allowed_special={"<|endoftext|>"},
+        )[0]
+        self.last_generation_utf8_complete = True
 
     def generate(
         self,
@@ -85,6 +90,8 @@ class GPTPipeline:
         """
 
         # Convert prompt → token IDs
+        if eos_id is None:
+            eos_id = self.eos_token_id
         token_ids = text_to_token_ids(
             prompt,
             self.tokenizer,
@@ -102,9 +109,10 @@ class GPTPipeline:
         )
 
         # Convert token IDs → text
-        output_text = token_ids_to_text(
+        output_text, self.last_generation_utf8_complete = token_ids_to_text_complete(
             output_ids,
             self.tokenizer,
+            eos_id=eos_id,
         )
 
         return output_text

@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
-from llm.decoding.sampling import generate
+from llm.decoding.sampling import generate, token_ids_to_text
 from llm.gpt.config import GPT_CONFIG_124M
 from llm.gpt.model import GPTModel
 from llm.preprocessing.bpe import GPT2Tokenizer
@@ -29,6 +29,34 @@ from llm.preprocessing.sft_dataset import (
     iter_jsonl,
 )
 from llm.training.checkpoint import load_checkpoint, save_checkpoint
+
+
+SFT_METRICS_FIELDS = [
+    "step",
+    "epoch",
+    "train_loss",
+    "val_loss",
+    "val_perplexity",
+    "lr",
+    "tokens_seen",
+    "assistant_tokens_seen",
+    "steps_per_second",
+    "gpu_memory_bytes",
+    "grad_norm",
+    "last_window_train_loss",
+    "epoch_average_train_loss",
+    "epoch_loss_scope",
+    "run_average_train_loss",
+    "run_loss_scope",
+    "consumed_batches",
+    "optimizer_windows",
+    "successful_updates",
+    "skipped_amp_updates",
+    "validation_scope",
+    "validation_batches_evaluated",
+    "validation_batches_total",
+    "validation_supervised_tokens",
+]
 
 
 def _rank() -> int:
@@ -117,6 +145,158 @@ def build_sft_dataloader(
 
 def _model_context_length(model: torch.nn.Module) -> int:
     return int(_unwrap(model).pos_emb.weight.shape[0])
+
+
+def _checkpoint_optimizer_step_counts(optimizer_state_dict: Any) -> list[int]:
+    if not isinstance(optimizer_state_dict, dict):
+        raise ValueError("checkpoint has no optimizer state dictionary")
+    state = optimizer_state_dict.get("state")
+    if not isinstance(state, dict):
+        raise ValueError("optimizer state dictionary has no parameter state mapping")
+
+    counts = []
+    for parameter_state in state.values():
+        if not isinstance(parameter_state, dict):
+            raise ValueError("optimizer parameter state is malformed")
+        if not parameter_state:
+            continue
+        if "step" not in parameter_state:
+            raise ValueError("optimizer parameter state has no step counter")
+        step = parameter_state["step"]
+        if torch.is_tensor(step):
+            if step.numel() != 1:
+                raise ValueError("optimizer step counter is not scalar")
+            step = step.item()
+        if (
+            isinstance(step, bool)
+            or not isinstance(step, (int, float))
+            or not math.isfinite(float(step))
+            or int(step) != step
+            or step < 0
+        ):
+            raise ValueError("optimizer step counter is not a non-negative integer")
+        counts.append(int(step))
+    return counts
+
+
+def _unsafe_sft_resume_error(reason: str, checkpoint_path: str | Path) -> ValueError:
+    return ValueError(
+        f"Cannot safely resume SFT checkpoint {checkpoint_path}: {reason}. "
+        "Use a checkpoint with consistent SFT training state, or start a fresh "
+        "run with --init-checkpoint PATH. Fresh initialization loads pretrained "
+        "model weights only and resets optimizer, scheduler, scaler, and global_step."
+    )
+
+
+def _validate_sft_resume_checkpoint(
+    checkpoint: dict[str, Any],
+    *,
+    checkpoint_path: str | Path,
+    config: dict[str, Any] | None,
+    training_config: dict[str, Any],
+    expected_schedule_config: dict[str, Any] | None,
+    scheduler: torch.optim.lr_scheduler.LRScheduler | None,
+    amp_enabled: bool,
+) -> None:
+    def reject(reason: str) -> None:
+        raise _unsafe_sft_resume_error(reason, checkpoint_path)
+
+    extra = checkpoint.get("extra_state")
+    if not isinstance(extra, dict) or extra.get("pipeline") != "bilingual_sft":
+        reject("checkpoint is missing the bilingual SFT training marker")
+
+    global_step = checkpoint.get("global_step")
+    if isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
+        reject("global_step is missing or invalid")
+
+    if config is not None and checkpoint.get("config") != config:
+        reject("model configuration differs from the current SFT configuration")
+
+    try:
+        optimizer_steps = _checkpoint_optimizer_step_counts(
+            checkpoint.get("optimizer_state_dict")
+        )
+    except ValueError as error:
+        reject(str(error))
+    if not optimizer_steps and global_step != 0:
+        reject("optimizer state has no recorded update count")
+    if any(step != global_step for step in optimizer_steps):
+        reject(
+            f"optimizer parameter step counters {sorted(set(optimizer_steps))} "
+            f"do not all match global_step ({global_step})"
+        )
+
+    if extra.get("successful_optimizer_updates") != global_step:
+        reject("successful optimizer-update metadata does not match global_step")
+
+    saved_training_config = extra.get("training_config")
+    if not isinstance(saved_training_config, dict):
+        reject("checkpoint has no verified SFT data-loader and accumulation settings")
+    if saved_training_config != training_config:
+        reject(
+            "data-loader or gradient-accumulation settings differ from the checkpoint"
+        )
+
+    for key in ("epoch", "batch_in_epoch", "tokens_seen"):
+        value = checkpoint.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            reject(f"checkpoint {key} metadata is missing or invalid")
+    batches_per_epoch = training_config.get("train_batches_per_epoch")
+    if (
+        not isinstance(batches_per_epoch, int)
+        or checkpoint["batch_in_epoch"] > batches_per_epoch
+    ):
+        reject("checkpoint batch position is outside the saved training epoch")
+
+    saved_rng_state = checkpoint.get("rng_state")
+    if not isinstance(saved_rng_state, dict) or not all(
+        key in saved_rng_state for key in ("python", "numpy", "torch")
+    ):
+        reject("checkpoint has no complete RNG state")
+
+    saved_scheduler_state = checkpoint.get("scheduler_state_dict")
+    if scheduler is None:
+        if saved_scheduler_state is not None:
+            reject("checkpoint contains scheduler state but no scheduler was supplied")
+    else:
+        if not isinstance(saved_scheduler_state, dict):
+            reject("checkpoint has no scheduler state")
+        saved_last_epoch = saved_scheduler_state.get("last_epoch")
+        if saved_last_epoch != global_step:
+            reject("scheduler last_epoch does not match global_step")
+        saved_schedule_config = saved_scheduler_state.get("_sft_schedule_config")
+        if expected_schedule_config is not None:
+            if saved_schedule_config is None:
+                reject("checkpoint has no verifiable SFT scheduler settings")
+            if saved_schedule_config != expected_schedule_config:
+                reject(
+                    "scheduler settings differ; use the original total_steps, "
+                    "warmup_steps, and min_lr_ratio"
+                )
+
+    if amp_enabled and not checkpoint.get("scaler_state_dict"):
+        reject("AMP is enabled but the checkpoint has no GradScaler state")
+
+
+def _weighted_average(nll: float, supervised_tokens: int) -> float | None:
+    return nll / supervised_tokens if supervised_tokens else None
+
+
+def _initialize_metrics_csv(path: str | Path) -> None:
+    metrics_path = Path(path)
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    if metrics_path.exists() and metrics_path.stat().st_size:
+        with metrics_path.open("r", newline="", encoding="utf-8") as metrics_file:
+            existing_fields = next(csv.reader(metrics_file), [])
+        if existing_fields != SFT_METRICS_FIELDS:
+            raise ValueError(
+                f"Metrics CSV {metrics_path} has a different schema. "
+                "Choose a new --metrics-path to preserve the existing file."
+            )
+        return
+
+    with metrics_path.open("w", newline="", encoding="utf-8") as metrics_file:
+        csv.writer(metrics_file).writerow(SFT_METRICS_FIELDS)
 
 
 def calc_sft_loss_batch(
@@ -249,7 +429,16 @@ def build_cosine_scheduler(
         cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
         return min_lr_ratio + (1.0 - min_lr_ratio) * cosine
 
-    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lr_lambda=lr_lambda,
+    )
+    scheduler._sft_schedule_config = {
+        "total_steps": total_steps,
+        "warmup_steps": warmup_steps,
+        "min_lr_ratio": min_lr_ratio,
+    }
+    return scheduler
 
 
 def load_pretrained_weights_for_sft(
@@ -316,37 +505,107 @@ def train_sft(
         raise ValueError("gradient_accumulation_steps must be >= 1")
     if num_epochs < 1:
         raise ValueError("num_epochs must be >= 1")
+    if max_steps is not None and max_steps < 1:
+        raise ValueError("max_steps must be >= 1 when specified")
     if len(train_loader) == 0:
         raise ValueError("train_loader is empty")
 
     rank = _rank() if rank is None else rank
     amp_enabled = (device.type == "cuda") if use_amp is None else bool(use_amp and device.type == "cuda")
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+    train_generator = getattr(train_loader, "generator", None)
+    dataloader_seed = (
+        int(train_generator.initial_seed())
+        if train_generator is not None
+        else None
+    )
+    training_config = {
+        "gradient_accumulation_steps": gradient_accumulation_steps,
+        "train_batches_per_epoch": len(train_loader),
+        "train_batch_size": getattr(train_loader, "batch_size", None),
+        "dataloader_seed": dataloader_seed,
+    }
 
     global_step = 0
     start_epoch = 0
     batch_position = 0
     tokens_seen = 0
     assistant_tokens_seen = 0
+    batches_seen = 0
+    optimizer_windows = 0
+    skipped_amp_updates = 0
+    run_training_nll = 0.0
+    run_supervised_tokens = 0
+    epoch_training_nll = 0.0
+    epoch_supervised_tokens = 0
+    run_metrics_scope = "full_run"
+    epoch_metrics_scope = "full_epoch"
+    last_window_train_loss: float | None = None
+    last_epoch_train_loss: float | None = None
+    last_val_loss: float | None = None
+    last_validation_tokens = 0
+    last_validation_scope = ""
     best_val_loss = float("inf")
 
     if resume_from_checkpoint is not None:
+        expected_schedule_config = getattr(
+            scheduler,
+            "_sft_schedule_config",
+            None,
+        )
+        resume_path = os.fspath(resume_from_checkpoint)
         checkpoint = load_checkpoint(
             model=model,
             optimizer=optimizer,
             scaler=scaler,
-            path=os.fspath(resume_from_checkpoint),
+            path=resume_path,
             device=device,
             scheduler=scheduler,
             restore_rng=True,
+            checkpoint_validator=lambda saved: _validate_sft_resume_checkpoint(
+                saved,
+                checkpoint_path=resume_path,
+                config=config,
+                training_config=training_config,
+                expected_schedule_config=expected_schedule_config,
+                scheduler=scheduler,
+                amp_enabled=amp_enabled,
+            ),
         )
+        extra = checkpoint.get("extra_state") or {}
         global_step = int(checkpoint["global_step"])
         start_epoch = int(checkpoint["epoch"])
         batch_position = int(checkpoint["batch_in_epoch"])
         tokens_seen = int(checkpoint["tokens_seen"])
         best_val_loss = float(checkpoint["best_val_loss"])
-        extra = checkpoint.get("extra_state") or {}
         assistant_tokens_seen = int(extra.get("assistant_tokens_seen", 0))
+        batches_seen = int(
+            extra.get(
+                "batches_seen",
+                start_epoch * len(train_loader) + batch_position,
+            )
+        )
+        optimizer_windows = int(extra.get("optimizer_windows", global_step))
+        skipped_amp_updates = int(extra.get("skipped_amp_updates", 0))
+        run_training_nll = float(extra.get("run_training_nll", 0.0))
+        run_supervised_tokens = int(extra.get("run_supervised_tokens", 0))
+        epoch_training_nll = float(extra.get("epoch_training_nll", 0.0))
+        epoch_supervised_tokens = int(extra.get("epoch_supervised_tokens", 0))
+        run_metrics_scope = extra.get(
+            "run_metrics_scope",
+            "since_resume" if global_step else "full_run",
+        )
+        epoch_metrics_scope = extra.get(
+            "epoch_metrics_scope",
+            "since_resume" if batch_position else "full_epoch",
+        )
+        last_window_train_loss = extra.get("last_window_train_loss")
+        last_epoch_train_loss = extra.get("last_epoch_train_loss")
+        last_val_loss = checkpoint.get("val_loss")
+        last_validation_tokens = int(
+            extra.get("validation_supervised_tokens", 0)
+        )
+        last_validation_scope = extra.get("validation_loss_scope", "")
         if rank == 0:
             print(
                 f"Resumed SFT from step {global_step}, epoch {start_epoch}, "
@@ -364,46 +623,104 @@ def train_sft(
                 f"(pretrained step={ckpt.get('global_step', 'unknown')}); starting SFT at step 0"
             )
 
+    if eval_iter is not None and eval_iter < 1:
+        raise ValueError("eval_iter must be >= 1 when specified")
+
     train_losses: list[float] = []
+    epoch_average_train_losses: list[float] = []
+    run_average_train_losses: list[float] = []
     val_losses: list[float] = []
     track_tokens_seen: list[int] = []
     track_assistant_tokens: list[int] = []
+    track_batches_seen: list[int] = []
+    track_optimizer_windows: list[int] = []
+    track_skipped_amp_updates: list[int] = []
 
-    if metrics_path and rank == 0 and not os.path.exists(metrics_path):
-        os.makedirs(os.path.dirname(os.path.abspath(metrics_path)), exist_ok=True)
-        with open(metrics_path, "w", newline="", encoding="utf-8") as f:
-            csv.writer(f).writerow(
-                [
-                    "step",
-                    "epoch",
-                    "train_loss",
-                    "val_loss",
-                    "val_perplexity",
-                    "lr",
-                    "tokens_seen",
-                    "assistant_tokens_seen",
-                    "steps_per_second",
-                    "gpu_memory_bytes",
-                    "grad_norm",
-                ]
-            )
+    if metrics_path and rank == 0:
+        _initialize_metrics_csv(metrics_path)
+
+    def save_training_state(
+        path: str | Path,
+        save_epoch: int,
+        save_batch_position: int,
+    ) -> None:
+        epoch_average = _weighted_average(
+            epoch_training_nll,
+            epoch_supervised_tokens,
+        )
+        run_average = _weighted_average(
+            run_training_nll,
+            run_supervised_tokens,
+        )
+        train_loss = (
+            epoch_average
+            if epoch_average is not None
+            else last_epoch_train_loss
+        )
+        save_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            scaler=scaler,
+            epoch=save_epoch,
+            global_step=global_step,
+            train_loss=train_loss,
+            val_loss=last_val_loss,
+            config=config,
+            path=path,
+            scheduler=scheduler,
+            batch_in_epoch=save_batch_position,
+            tokens_seen=tokens_seen,
+            best_val_loss=best_val_loss,
+            extra_state={
+                "pipeline": "bilingual_sft",
+                "assistant_tokens_seen": assistant_tokens_seen,
+                "batches_seen": batches_seen,
+                "optimizer_windows": optimizer_windows,
+                "successful_optimizer_updates": global_step,
+                "skipped_amp_updates": skipped_amp_updates,
+                "run_training_nll": run_training_nll,
+                "run_supervised_tokens": run_supervised_tokens,
+                "run_average_train_loss": run_average,
+                "run_metrics_scope": run_metrics_scope,
+                "epoch_training_nll": epoch_training_nll,
+                "epoch_supervised_tokens": epoch_supervised_tokens,
+                "epoch_average_train_loss": epoch_average,
+                "epoch_metrics_scope": epoch_metrics_scope,
+                "last_window_train_loss": last_window_train_loss,
+                "last_epoch_train_loss": last_epoch_train_loss,
+                "last_val_loss": last_val_loss,
+                "validation_supervised_tokens": last_validation_tokens,
+                "validation_loss_scope": last_validation_scope,
+                "training_config": training_config,
+                "scheduler_config": getattr(
+                    scheduler,
+                    "_sft_schedule_config",
+                    None,
+                ),
+            },
+        )
 
     optimizer.zero_grad(set_to_none=True)
     micro_step = 0
+    window_target_steps = 0
     window_input_tokens = 0
     window_assistant_tokens = 0
     window_nll = 0.0
     started = time.perf_counter()
-    last_step_loss: float | None = None
-    last_batch_pos = batch_position
-    last_saved_step: int | None = None
+    checkpoint_epoch = start_epoch
+    checkpoint_batch_position = batch_position
 
     for epoch in range(start_epoch, num_epochs):
+        if epoch > start_epoch:
+            epoch_training_nll = 0.0
+            epoch_supervised_tokens = 0
+            epoch_metrics_scope = "full_epoch"
+
         sampler = getattr(train_loader, "sampler", None)
         if hasattr(sampler, "set_epoch"):
             sampler.set_epoch(epoch)
-        elif hasattr(train_loader, "generator") and train_loader.generator is not None:
-            train_loader.generator.manual_seed(epoch)
+        elif train_generator is not None and dataloader_seed is not None:
+            train_generator.manual_seed(dataloader_seed + epoch)
 
         model.train()
         for batch_index, batch in enumerate(train_loader):
@@ -412,11 +729,26 @@ def train_sft(
             if max_steps is not None and global_step >= max_steps:
                 break
 
-            with torch.amp.autocast(device_type=device.type, dtype=torch.float16, enabled=amp_enabled):
-                loss, supervised_tokens = calc_sft_loss_batch(batch, model, device)
+            if micro_step == 0:
+                window_target_steps = min(
+                    gradient_accumulation_steps,
+                    len(train_loader) - batch_index,
+                )
+            with torch.amp.autocast(
+                device_type=device.type,
+                dtype=torch.float16,
+                enabled=amp_enabled,
+            ):
+                loss, supervised_tokens = calc_sft_loss_batch(
+                    batch,
+                    model,
+                    device,
+                )
                 if not torch.isfinite(loss):
-                    raise RuntimeError(f"Non-finite SFT loss at step {global_step}: {loss.item()}")
-                scaled_loss = loss / gradient_accumulation_steps
+                    raise RuntimeError(
+                        f"Non-finite SFT loss at step {global_step}: {loss.item()}"
+                    )
+                scaled_loss = loss / window_target_steps
 
             scaler.scale(scaled_loss).backward()
 
@@ -426,54 +758,94 @@ def train_sft(
                 if attn_mask is not None
                 else int(batch["input_ids"].numel())
             )
+            batches_seen += 1
             micro_step += 1
             window_input_tokens += real_input_tokens
             window_assistant_tokens += supervised_tokens
             window_nll += float(loss.detach()) * supervised_tokens
+            run_training_nll += float(loss.detach()) * supervised_tokens
+            run_supervised_tokens += supervised_tokens
+            epoch_training_nll += float(loss.detach()) * supervised_tokens
+            epoch_supervised_tokens += supervised_tokens
 
-            end_window = micro_step >= gradient_accumulation_steps
+            end_window = micro_step >= window_target_steps
             last_batch = batch_index + 1 == len(train_loader)
             if not end_window and not last_batch:
                 continue
 
             scaler.unscale_(optimizer)
             if grad_clip is not None and grad_clip > 0:
-                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+                grad_norm = torch.nn.utils.clip_grad_norm_(
+                    model.parameters(),
+                    grad_clip,
+                )
             else:
                 grad_norm = torch.tensor(float("nan"), device=device)
+            learning_rate = optimizer.param_groups[0]["lr"]
+            scale_before_update = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
+            update_succeeded = scaler.get_scale() >= scale_before_update
             optimizer.zero_grad(set_to_none=True)
-            if scheduler is not None:
-                scheduler.step()
 
-            global_step += 1
+            optimizer_windows += 1
+            if update_succeeded:
+                global_step += 1
+                if scheduler is not None:
+                    scheduler.step()
+            else:
+                skipped_amp_updates += 1
+
             tokens_seen += window_input_tokens
             assistant_tokens_seen += window_assistant_tokens
-            step_loss = window_nll / max(window_assistant_tokens, 1)
-            last_step_loss = step_loss
-            last_batch_pos = batch_index + 1
-            train_losses.append(step_loss)
+            last_window_train_loss = (
+                window_nll / max(window_assistant_tokens, 1)
+            )
+            epoch_average = _weighted_average(
+                epoch_training_nll,
+                epoch_supervised_tokens,
+            )
+            run_average = _weighted_average(
+                run_training_nll,
+                run_supervised_tokens,
+            )
+            train_losses.append(last_window_train_loss)
+            epoch_average_train_losses.append(epoch_average)
+            run_average_train_losses.append(run_average)
             track_tokens_seen.append(tokens_seen)
             track_assistant_tokens.append(assistant_tokens_seen)
+            track_batches_seen.append(batches_seen)
+            track_optimizer_windows.append(optimizer_windows)
+            track_skipped_amp_updates.append(skipped_amp_updates)
 
-            window_input_tokens = 0
-            window_assistant_tokens = 0
-            window_nll = 0.0
-            micro_step = 0
+            checkpoint_epoch = epoch
+            checkpoint_batch_position = batch_index + 1
 
             should_eval = (
-                val_loader is not None
+                update_succeeded
+                and val_loader is not None
                 and eval_freq > 0
-                and (global_step % eval_freq == 0 or (max_steps is not None and global_step >= max_steps))
+                and (
+                    global_step % eval_freq == 0
+                    or (max_steps is not None and global_step >= max_steps)
+                )
             )
+            window_val_loss = None
+            window_val_tokens = 0
+            window_val_scope = ""
             if should_eval:
-                val_loss, val_tokens = evaluate_sft_model(model, val_loader, device, eval_iter=eval_iter)
+                val_loss, val_tokens = evaluate_sft_model(
+                    model,
+                    val_loader,
+                    device,
+                    eval_iter=eval_iter,
+                )
                 if _is_distributed() and val_tokens >= 0:
-                    vals = torch.tensor([val_loss, float(val_tokens)], device=device, dtype=torch.float64)
-                    # Weighted reduction when possible; fall back to mean if zero tokens.
                     weighted = torch.tensor(
-                        [0.0 if math.isnan(val_loss) else val_loss * val_tokens, float(val_tokens)],
+                        [
+                            0.0 if math.isnan(val_loss) else val_loss * val_tokens,
+                            float(val_tokens),
+                        ],
                         device=device,
                         dtype=torch.float64,
                     )
@@ -481,129 +853,166 @@ def train_sft(
                     if weighted[1].item() > 0:
                         val_loss = float((weighted[0] / weighted[1]).item())
                     else:
-                        dist.all_reduce(vals, op=dist.ReduceOp.SUM)
-                        val_loss = float(vals[0].item() / max(dist.get_world_size(), 1))
+                        val_loss = float("nan")
 
+                last_val_loss = val_loss
+                last_validation_tokens = val_tokens
+                evaluated_batches = (
+                    len(val_loader)
+                    if eval_iter is None
+                    else min(eval_iter, len(val_loader))
+                )
+                last_validation_scope = (
+                    "full"
+                    if evaluated_batches == len(val_loader)
+                    else f"first {evaluated_batches} of {len(val_loader)} batches"
+                )
+                window_val_loss = val_loss
+                window_val_tokens = val_tokens
+                window_val_scope = last_validation_scope
                 val_losses.append(val_loss)
+
                 if rank == 0:
-                    elapsed = max(time.perf_counter() - started, 1e-9)
-                    lr = optimizer.param_groups[0]["lr"]
-                    mem = torch.cuda.max_memory_allocated(device) if amp_enabled else 0
-                    val_ppl = math.exp(min(val_loss, 50)) if not math.isnan(val_loss) else float("nan")
-                    print(
-                        f"SFT Step {global_step:06d}: train {step_loss:.4f}, "
-                        f"val {val_loss:.4f}, ppl {val_ppl:.3f}, lr {lr:.3g}, "
-                        f"asst_tokens {assistant_tokens_seen:,}"
+                    val_ppl = (
+                        math.exp(min(val_loss, 50))
+                        if not math.isnan(val_loss)
+                        else float("nan")
                     )
-                    if metrics_path:
-                        with open(metrics_path, "a", newline="", encoding="utf-8") as f:
-                            csv.writer(f).writerow(
-                                [
-                                    global_step,
-                                    epoch,
-                                    step_loss,
-                                    val_loss,
-                                    val_ppl,
-                                    lr,
-                                    tokens_seen,
-                                    assistant_tokens_seen,
-                                    global_step / elapsed,
-                                    mem,
-                                    float(grad_norm),
-                                ]
-                            )
+                    print(
+                        f"SFT Update {global_step:06d}: "
+                        f"window_train={last_window_train_loss:.4f}, "
+                        f"epoch_train={epoch_average:.4f}, "
+                        f"val={val_loss:.4f} ({last_validation_scope}), "
+                        f"ppl={val_ppl:.3f}, lr={learning_rate:.3g}, "
+                        f"assistant_tokens={assistant_tokens_seen:,}"
+                    )
                     if not math.isnan(val_loss) and val_loss < best_val_loss:
                         best_val_loss = val_loss
                         if best_checkpoint_path:
-                            save_checkpoint(
-                                model=model,
-                                optimizer=optimizer,
-                                scaler=scaler,
-                                epoch=epoch,
-                                global_step=global_step,
-                                train_loss=step_loss,
-                                val_loss=val_loss,
-                                config=config,
-                                path=best_checkpoint_path,
-                                scheduler=scheduler,
-                                batch_in_epoch=last_batch_pos,
-                                tokens_seen=tokens_seen,
-                                best_val_loss=best_val_loss,
-                                extra_state={
-                                    "pipeline": "bilingual_sft",
-                                    "assistant_tokens_seen": assistant_tokens_seen,
-                                },
+                            save_training_state(
+                                best_checkpoint_path,
+                                epoch,
+                                checkpoint_batch_position,
                             )
                 if _is_distributed():
-                    best_tensor = torch.tensor(best_val_loss if rank == 0 else 0.0, device=device)
+                    best_tensor = torch.tensor(
+                        best_val_loss if rank == 0 else 0.0,
+                        device=device,
+                    )
                     dist.broadcast(best_tensor, src=0)
                     best_val_loss = float(best_tensor.item())
                 model.train()
 
+            if metrics_path and rank == 0:
+                elapsed = max(time.perf_counter() - started, 1e-9)
+                val_ppl = (
+                    math.exp(min(window_val_loss, 50))
+                    if window_val_loss is not None
+                    and not math.isnan(window_val_loss)
+                    else None
+                )
+                memory_bytes = (
+                    torch.cuda.max_memory_allocated(device)
+                    if amp_enabled
+                    else 0
+                )
+                row = {
+                    "step": global_step,
+                    "epoch": epoch,
+                    "train_loss": epoch_average,
+                    "val_loss": window_val_loss,
+                    "val_perplexity": val_ppl,
+                    "lr": learning_rate,
+                    "tokens_seen": tokens_seen,
+                    "assistant_tokens_seen": assistant_tokens_seen,
+                    "steps_per_second": global_step / elapsed,
+                    "gpu_memory_bytes": memory_bytes,
+                    "grad_norm": float(grad_norm),
+                    "last_window_train_loss": last_window_train_loss,
+                    "epoch_average_train_loss": epoch_average,
+                    "epoch_loss_scope": epoch_metrics_scope,
+                    "run_average_train_loss": run_average,
+                    "run_loss_scope": run_metrics_scope,
+                    "consumed_batches": batches_seen,
+                    "optimizer_windows": optimizer_windows,
+                    "successful_updates": global_step,
+                    "skipped_amp_updates": skipped_amp_updates,
+                    "validation_scope": window_val_scope,
+                    "validation_batches_evaluated": (
+                        evaluated_batches if should_eval else None
+                    ),
+                    "validation_batches_total": (
+                        len(val_loader) if should_eval else None
+                    ),
+                    "validation_supervised_tokens": (
+                        window_val_tokens if should_eval else None
+                    ),
+                }
+                with open(metrics_path, "a", newline="", encoding="utf-8") as f:
+                    csv.DictWriter(f, fieldnames=SFT_METRICS_FIELDS).writerow(row)
+
             due_periodic = (
-                periodic_checkpoint_steps is not None
+                update_succeeded
+                and periodic_checkpoint_steps is not None
                 and periodic_checkpoint_steps > 0
                 and global_step % periodic_checkpoint_steps == 0
             )
-            if checkpoint_path and rank == 0 and (due_periodic or (max_steps is not None and global_step >= max_steps)):
-                save_checkpoint(
-                    model=model,
-                    optimizer=optimizer,
-                    scaler=scaler,
-                    epoch=epoch,
-                    global_step=global_step,
-                    train_loss=step_loss,
-                    val_loss=val_losses[-1] if val_losses else None,
-                    config=config,
-                    path=checkpoint_path,
-                    scheduler=scheduler,
-                    batch_in_epoch=last_batch_pos,
-                    tokens_seen=tokens_seen,
-                    best_val_loss=best_val_loss,
-                    extra_state={
-                        "pipeline": "bilingual_sft",
-                        "assistant_tokens_seen": assistant_tokens_seen,
-                    },
+            if checkpoint_path and rank == 0 and due_periodic:
+                save_training_state(
+                    checkpoint_path,
+                    checkpoint_epoch,
+                    checkpoint_batch_position,
                 )
-                last_saved_step = global_step
+
+            window_input_tokens = 0
+            window_assistant_tokens = 0
+            window_nll = 0.0
+            micro_step = 0
+            window_target_steps = 0
 
             if max_steps is not None and global_step >= max_steps:
                 break
         else:
-            batch_position = 0
-            last_batch_pos = 0
+            last_epoch_train_loss = _weighted_average(
+                epoch_training_nll,
+                epoch_supervised_tokens,
+            )
+            checkpoint_epoch = epoch + 1
+            checkpoint_batch_position = 0
+            epoch_training_nll = 0.0
+            epoch_supervised_tokens = 0
+            epoch_metrics_scope = "full_epoch"
             continue
 
         if max_steps is not None and global_step >= max_steps:
             break
 
-    if checkpoint_path and rank == 0 and last_saved_step != global_step:
-        save_checkpoint(
-            model=model,
-            optimizer=optimizer,
-            scaler=scaler,
-            epoch=num_epochs if max_steps is None or global_step < max_steps else epoch,
-            global_step=global_step,
-            train_loss=last_step_loss,
-            val_loss=val_losses[-1] if val_losses else None,
-            config=config,
-            path=checkpoint_path,
-            scheduler=scheduler,
-            batch_in_epoch=0 if (max_steps is None or global_step < max_steps) else last_batch_pos,
-            tokens_seen=tokens_seen,
-            best_val_loss=best_val_loss,
-            extra_state={
-                "pipeline": "bilingual_sft",
-                "assistant_tokens_seen": assistant_tokens_seen,
-            },
+    if checkpoint_path and rank == 0:
+        save_training_state(
+            checkpoint_path,
+            checkpoint_epoch,
+            checkpoint_batch_position,
         )
 
     return {
         "train_losses": train_losses,
+        "last_window_train_losses": train_losses,
+        "epoch_average_train_losses": epoch_average_train_losses,
+        "run_average_train_losses": run_average_train_losses,
         "val_losses": val_losses,
         "tokens_seen": track_tokens_seen,
         "assistant_tokens_seen": track_assistant_tokens,
+        "batches_seen_history": track_batches_seen,
+        "optimizer_windows_history": track_optimizer_windows,
+        "skipped_amp_updates_history": track_skipped_amp_updates,
         "global_step": global_step,
+        "successful_updates": global_step,
+        "optimizer_windows": optimizer_windows,
+        "skipped_amp_updates": skipped_amp_updates,
+        "batches_seen": batches_seen,
+        "total_tokens_seen": tokens_seen,
+        "total_assistant_tokens_seen": assistant_tokens_seen,
+        "run_metrics_scope": run_metrics_scope,
         "best_val_loss": best_val_loss,
     }
 
@@ -623,29 +1032,45 @@ def generate_sft_response(
     max_new_tokens: int = 64,
     temperature: float = 0.0,
     top_k: int | None = None,
-    eos_id: int = 50256,
+    eos_id: int | None = None,
 ) -> str:
     """Generate an assistant response for a formatted conversation prompt."""
     was_training = model.training
     base_model = _unwrap(model)
     base_model.eval()
-    context_size = _model_context_length(base_model)
-    prompt_ids = tokenizer.encode(format_chat_prompt(messages))
-    max_prompt = max(1, context_size - 1)
-    if len(prompt_ids) > max_prompt:
-        prompt_ids = prompt_ids[-max_prompt:]
-    idx = torch.tensor(prompt_ids, dtype=torch.long, device=device).unsqueeze(0)
-    with torch.inference_mode():
-        output_ids = generate(
-            model=base_model,
-            idx=idx,
-            max_new_tokens=max_new_tokens,
-            context_size=context_size,
-            temperature=temperature,
-            top_k=top_k,
+    try:
+        context_size = _model_context_length(base_model)
+        prompt_ids = tokenizer.encode(format_chat_prompt(messages))
+        available_tokens = context_size - len(prompt_ids)
+        if available_tokens < 1:
+            raise ValueError(
+                "Conversation prompt leaves no room for a generated token."
+            )
+        if not isinstance(max_new_tokens, int) or max_new_tokens < 0:
+            raise ValueError("max_new_tokens must be >= 0")
+        max_new_tokens = min(max_new_tokens, available_tokens)
+        if eos_id is None:
+            eos_id = tokenizer.encode(
+                "<|endoftext|>",
+                allowed_special={"<|endoftext|>"},
+            )[0]
+        idx = torch.tensor(prompt_ids, dtype=torch.long, device=device).unsqueeze(0)
+        with torch.inference_mode():
+            output_ids = generate(
+                model=base_model,
+                idx=idx,
+                max_new_tokens=max_new_tokens,
+                context_size=context_size,
+                temperature=temperature,
+                top_k=top_k,
+                eos_id=eos_id,
+            )
+        generated_ids = output_ids[:, idx.shape[1]:]
+        return token_ids_to_text(
+            generated_ids,
+            tokenizer,
             eos_id=eos_id,
-        )
-    generated = output_ids[0, idx.shape[1]:].tolist()
-    if was_training:
-        model.train()
-    return tokenizer.decode(generated).strip()
+        ).strip()
+    finally:
+        if was_training:
+            model.train()

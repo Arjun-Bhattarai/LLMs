@@ -23,6 +23,9 @@ class GPT2Tokenizer:
     def decode(self, token_ids: list[int]) -> str:
         return self.tokenizer.decode(token_ids)
 
+    def decode_bytes(self, token_ids: list[int]) -> bytes:
+        return self.tokenizer.decode_bytes(token_ids)
+
     @property
     def vocab_size(self) -> int:
         return self.tokenizer.n_vocab

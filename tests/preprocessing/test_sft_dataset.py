@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from llm.preprocessing.bpe import GPT2Tokenizer
 from llm.preprocessing.sft_dataset import (
     Conversation, SFTConversationDataset, conversation_key, parse_record,
@@ -55,6 +57,43 @@ def test_assistant_only_labels_and_padding_mask():
     user_prefix_length = len(GPT2Tokenizer().encode("user: नमस्ते\n"))
     assert all(label == -100 for label in labels[:user_prefix_length])
     assert any(label != -100 for label in labels)
+
+
+@pytest.mark.parametrize(
+    ("messages", "error"),
+    [
+        (
+            [
+                {"role": "system", "content": "Answer in Nepali."},
+                {"role": "assistant", "content": "पहिलेको उत्तर"},
+                {"role": "user", "content": "प्रश्न"},
+                {"role": "assistant", "content": "उत्तर"},
+            ],
+            "conversation must begin with a user turn",
+        ),
+        (
+            [
+                {"role": "system", "content": "Answer in Nepali."},
+                {"role": "user", "content": "पहिलो प्रश्न"},
+                {"role": "user", "content": "दोस्रो प्रश्न"},
+                {"role": "assistant", "content": "उत्तर"},
+            ],
+            "cannot split after an unanswered user turn",
+        ),
+        (
+            [
+                {"role": "system", "content": "Answer in Nepali."},
+                {"role": "user", "content": "प्रश्न"},
+                {"role": "assistant", "content": "उत्तर"},
+                {"role": "user", "content": "अनुत्तरित प्रश्न"},
+            ],
+            "conversation ends without an assistant response",
+        ),
+    ],
+)
+def test_short_invalid_role_sequences_are_rejected(messages, error):
+    with pytest.raises(ValueError, match=error):
+        SFTConversationDataset([{"messages": messages}])
 
 
 def test_duplicate_identity_ignores_source_id():

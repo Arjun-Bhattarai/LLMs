@@ -35,10 +35,19 @@ run must be recorded in the launch decision.
 2. Sync only the READY final-dataset payload into the Kaggle bundle/data
    mount; re-verify hashes; re-run both test suites.
 3. Flip `RUN_PILOT` in a dedicated, reviewed commit naming the build hash.
-4. Pilot: 300 successful optimizer updates from the approved checkpoint
-   with `--init-checkpoint` (fresh optimizer/scheduler state), outputs only
-   under the Kaggle working directory. Never resume from an incompatible
-   checkpoint silently; never copy validation records into training.
+4. Continuation run (current notebook configuration): 200,000 additional
+   optimizer updates initialized from the verified 100K SFT checkpoint
+   weights via `--init-checkpoint` (fresh optimizer/scheduler state —
+   that checkpoint predates current resume metadata, so true resume is
+   rejected by design), on the automated v2 dataset with batch-size 1 /
+   grad-accum 1, i.e. 300,000 cumulative updates across both phases. The
+   saved checkpoint's `global_step` counts this phase only (200,000).
+   Outputs only under the Kaggle working directory. Never resume from an
+   incompatible checkpoint silently; never copy validation records into
+   training. Note: 200K steps will not fit one ~12h Kaggle session —
+   use the periodic checkpoints (every 5,000 steps) and resume this phase
+   cross-session with `--resume-checkpoint` (same `--max-steps`, dataset,
+   and batch settings), which the current trainer validates strictly.
 5. Evaluate with `scripts/compare_checkpoints.py` on the approved
    validation split before any longer run is considered.
 

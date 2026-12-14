@@ -7,15 +7,18 @@ from scripts import dataset_review_d2 as d2
 from scripts.review_dataset_d3_1 import (
     HumanReviewError,
     _decision_provenance,
+    _read_active,
     _render_record,
     begin_batch,
     build_progress_report,
     export_decisions,
+    import_review_packet,
     initialize_session,
     load_session,
     review_active_batch,
     save_decision,
     select_batch,
+    write_review_packet,
 )
 from scripts.dataset_review_d2 import _message_language_labels
 
@@ -367,6 +370,69 @@ def test_nepali_first_ordering_prioritizes_nepali_and_defers_hard_flags(tmp_path
 
     with pytest.raises(HumanReviewError, match="Invalid batch order"):
         select_batch(session, group="all", limit=1, order="bogus")
+
+
+def _packet_fixture(tmp_path):
+    fixture = _fixture(tmp_path)
+    session = _session(fixture)
+    rows = select_batch(session, group="all", limit=3, split="train")
+    assert len(rows) == 3
+    begin_batch(session, rows, "all", {"split": "train"})
+    return fixture, session, rows
+
+
+def _fill_packet(path, fills):
+    text = path.read_text(encoding="utf-8")
+    for sid, decision, reason in fills:
+        old = f"DECISION: {sid} | decision: pending | reason: "
+        assert old in text
+        text = text.replace(old, f"DECISION: {sid} | decision: {decision} | reason: {reason}")
+    path.write_text(text, encoding="utf-8")
+
+
+def test_packet_import_appends_filled_prefix_and_advances_position(tmp_path):
+    _fixture_data, session, rows = _packet_fixture(tmp_path)
+    packet = tmp_path / "packet.md"
+    write_review_packet(session, rows, packet, start_position=0)
+    assert packet.read_text(encoding="utf-8").count("decision: pending | reason:") == 3
+    with pytest.raises(FileExistsError, match="already exists"):
+        write_review_packet(session, rows, packet, start_position=0)
+
+    _fill_packet(packet, [
+        (rows[0]["stable_conversation_id"], "exclude", "Violates the system instruction."),
+        (rows[1]["stable_conversation_id"], "include", "Correct and appropriate response."),
+    ])
+    summary = import_review_packet(session, packet)
+    assert summary["imported_count"] == 2
+    assert summary["active_position"] == 2
+    assert summary["stopped_at"] == rows[2]["stable_conversation_id"]
+    assert [event["decision"] for event in session["events"]] == ["exclude", "include"]
+    assert rows[2]["stable_conversation_id"] not in session["latest_events"]
+
+    # Re-importing the same packet is refused (history moved on).
+    with pytest.raises(HumanReviewError, match="changed since this packet"):
+        import_review_packet(session, packet)
+    assert len(session["events"]) == 2
+    assert _read_active(session)["position"] == 2
+
+
+def test_packet_import_rejects_stale_packet_and_empty_reason(tmp_path):
+    _data, session, rows = _packet_fixture(tmp_path)
+    packet = tmp_path / "packet.md"
+    write_review_packet(session, rows, packet, start_position=0)
+    _fill_packet(packet, [(rows[0]["stable_conversation_id"], "include", "")])
+    with pytest.raises(HumanReviewError, match="missing its reason"):
+        import_review_packet(session, packet)
+    assert session["events"] == []
+
+    packet2 = tmp_path / "packet2.md"
+    write_review_packet(session, rows, packet2, start_position=0)
+    sid0 = rows[0]["stable_conversation_id"]
+    save_decision(session, sid0, "exclude", "Decided in the terminal instead.", allow_replace=True)
+    _fill_packet(packet2, [(sid0, "include", "Packet decision.")])
+    with pytest.raises(HumanReviewError, match="changed since this packet"):
+        import_review_packet(session, packet2)
+    assert len(session["events"]) == 1
 
 
 def test_changed_input_hash_blocks_resume(tmp_path):

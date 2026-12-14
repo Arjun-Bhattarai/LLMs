@@ -1,6 +1,6 @@
 # Bilingual Dataset Readiness — D3 Human Review Acceleration
 
-Status date: 2026-12-13 · Companion: `docs/training_preflight.md`
+Status date: 2026-12-14 (updated) · Companion: `docs/training_preflight.md`
 Builder: `scripts/build_final_dataset.py` · Review CLI: `scripts/review_dataset_d3_1.py`
 
 ## Current status: DATASET NOT READY
@@ -8,41 +8,48 @@ Builder: `scripts/build_final_dataset.py` · Review CLI: `scripts/review_dataset
 No training is authorized. The final builder (human-approval-only, §5) run on
 2026-12-13 produced 8 train / 0 validation records and exited 2 (NOT READY)
 against its thresholds (≥2,000 train, ≥250 validation). Its inspection
-outputs are in `data/experiments/final_dataset/` (git-ignored).
+outputs are in `data/experiments/final_dataset/` (git-ignored). Since that
+build, human review appended 22 more events (31 total below); the builder
+is deliberately not rerun until the ~500-decision checkpoint (§6), so its
+output directory still shows the older 8-record snapshot.
 
 | Measure | Count |
 |---|---:|
 | Source train records | 118,014 |
 | Source validation records | 4,377 |
-| Human-approved train (final builder) | **8** |
-| Human-approved validation (final builder) | **0** |
-| Manifest includes (incl. AI baseline) | 9 train / 0 validation |
-| Manifest unresolved (`needs_review` + unreviewed) | 121,874 |
-| Not in human-only final dataset | 122,383 |
-| Human decision events (append-only history) | 9 — 8 include, 1 needs_review, 0 exclude |
+| Human-approved train (latest human events) | **13** (8 in last builder run; 5 more since) |
+| Human-approved validation | **0** |
+| Manifest includes (incl. AI baseline, packaged overlay snapshot) | 9 train / 0 validation |
+| Manifest unresolved (`needs_review` + unreviewed, packaged overlay) | 121,874 |
+| Human decision events (append-only session history) | 31 — 13 include, 16 exclude, 2 needs_review |
 | Mixed-language approved records | **0** |
 
-All 9 historical decision events and their reasons/timestamps are preserved
-verbatim in `data/experiments/final_training_readiness/human_decision_history.jsonl`
-(and the D3.1 session history). Nothing in this phase restarted review,
-overwrote a manifest, or changed a decision. The one inherited AI-baseline
-include (a Spanish-translation example) is **excluded** by the final builder
-until a human explicitly approves it. Note the consequence: the 8
-human-approved records are currently 100% English by the B1 assistant-text
-heuristic (967 supervised tokens); the only Nepali-token record in the old
-9-record build was that AI-baseline example. Nepali-first reviewing (§2) is
-therefore not optional — the human queue so far reviewed almost only
-English-assistant mismatch cases.
+All 31 historical decision events and their reasons/timestamps are preserved
+verbatim in the D3.1 session history (`results/stage_d3_1_human_review/decision_history.jsonl`);
+the packaged copy under `data/experiments/final_training_readiness/` is the
+2026-12-07 snapshot (first 9 events) pending the export/rebuild checkpoint.
+Nothing restarted review, overwrote a manifest, or changed a decision. The
+one inherited AI-baseline include (a Spanish-translation example) is
+**excluded** by the final builder until a human explicitly approves it. Note
+the consequence: of the 13 human includes, 8 are English-heuristic and 5 are
+Romanized Nepali (seq 22–25, 31); Devanagari and mixed approved records are
+still **0**, and the only Nepali-token record in the old 9-record build was
+that AI-baseline example. Nepali-first reviewing (§2) is therefore not
+optional — the human queue so far reviewed almost only mismatch cases.
 
 ## 1. Recovered review state (Phase 1)
 
 - **D3.1 session** (`results/stage_d3_1_human_review/`): active mismatch
-  batch, position **9/50**, started 2026-12-07. Next record key:
-  `d2|train|180|6ae8b28e-c5bd-499c-b24b-0d5fa1adb1d4`.
+  batch, position **31/50** as of 2026-12-14. Next record key:
+  `d2|train|582|20783f4a-694c-401e-9493-4b71f3a53426`.
   Resume with `python scripts/review_dataset_d3_1.py resume` — it continues
   the saved batch; decisions already saved are never re-asked
   (`_recover_active_position`), and each decision is appended + fsynced
-  immediately (`save_decision`).
+  immediately (`save_decision`). A Markdown review packet for the 19
+  remaining records was generated at
+  `results/stage_d3_1_human_review/packets/packet_remaining19.md`
+  (git-ignored, local); fill its DECISION lines in order and import with
+  `import-packet` (§2).
 - **Final-training-readiness overlay**
   (`data/experiments/final_training_readiness/`): `review_manifest.jsonl`
   (D3 baseline overlaid with the 9 human events), `baseline_review_manifest.jsonl`,
@@ -92,13 +99,25 @@ chain are validated on load), incremental fsynced saves, and separate
    (~5–7 s/batch with split+language filters). Default `--order file`
    preserves previous behavior exactly. **Ordering is presentation only —
    it is not a quality score and creates no decisions.**
+3. **Review packets** (`packet` / `import-packet`): generate an editable
+   Markdown packet for the next batch, decide offline in order, then import.
+   Import validates the packet against the live session (history hash,
+   position, exact keys, no prior human decisions, non-empty reasons)
+   before appending the filled contiguous prefix through the same
+   `save_decision` path as the interactive UI. Generating a packet saves
+   nothing; a `pending` line stops the import there. This removes
+   prompt-by-prompt friction without weakening any approval rule.
 
 Recommended batch sequence (finish the active batch first; validation is
 reviewed in its own batches and never enters training):
 
 ```powershell
-# 0. Finish the active mismatch batch (position 9/50)
+# 0. Finish the active mismatch batch (position 31/50; 19 remain)
+#    Either interactively:
 python scripts/review_dataset_d3_1.py resume
+#    ...or offline via the generated packet (fill DECISION lines in order):
+python scripts/review_dataset_d3_1.py import-packet `
+  results\stage_d3_1_human_review\packets\packet_remaining19.md --reviewer <your-name>
 
 # 1. Validation first (small source: 4,377) — Nepali unflagged
 python scripts/review_dataset_d3_1.py review --group unflagged --split validation `
@@ -235,9 +254,12 @@ python scripts/build_final_dataset.py `
 
 ## 6. Exact next human-review actions
 
-1. `python scripts/review_dataset_d3_1.py resume` — finish the active
-   mismatch batch (41 records remain; the UI now labels every existing
-   decision as HUMAN vs AI-baseline).
+1. Finish the active mismatch batch (**19 records remain**, position
+   31/50, next key `d2|train|582|20783f4a-694c-401e-9493-4b71f3a53426`):
+   either `python scripts/review_dataset_d3_1.py resume`, or fill the
+   generated packet (`packet_remaining19.md`) in order and run
+   `import-packet` (§2.3). The UI/packet labels every existing decision as
+   HUMAN vs AI-baseline.
 2. Run validation batches first (`--split validation`, Nepali unflagged,
    `--order nepali-first`) until ≥250 validation includes exist. Validation
    source is only 4,377 records; do not borrow train records into it.

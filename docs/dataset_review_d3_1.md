@@ -146,6 +146,45 @@ Use `--replace-existing` only after inspecting the exported decisions. The
 separate D3.1 history file preserves the previous and replacement decisions.
 The workflow does not build a derived training dataset.
 
+## Review packets (offline batch reviewing)
+
+For faster human review, generate a Markdown packet for the next batch
+(the remaining active-batch records, or a newly selected batch when none is
+active). Generating a packet saves **no** decisions:
+
+```powershell
+python .\scripts\review_dataset_d3_1.py packet `
+  --output results\stage_d3_1_human_review\packets\packet_1.md
+# Fresh batch selection also accepts --group/--split/--language/--order etc.
+```
+
+Each record in the packet shows the complete conversation, language labels,
+flags, and decision provenance, followed by one editable line:
+
+```text
+DECISION: d2|train|123|... | decision: pending | reason:
+```
+
+Replace `pending` with `include`, `exclude`, or `needs_review` and write a
+meaningful reason on the same line, working **in order from the first
+record**. Then import through the official workflow:
+
+```powershell
+python .\scripts\review_dataset_d3_1.py import-packet `
+  results\stage_d3_1_human_review\packets\packet_1.md --reviewer <your-name>
+```
+
+Import safety guarantees: the packet header carries the history hash, event
+count, and start position at generation time; import refuses stale packets
+(history changed since generation), out-of-order or mismatched records,
+records that already have a human decision, invalid decisions, and empty
+reasons — all validated before the first append. Filled decisions are
+appended contiguously from the top via the same `save_decision` path as the
+interactive UI (append-only, fsynced, chain-validated); the first
+`pending`/blank line stops the import and later lines are ignored that
+round, leaving those records pending. Importing advances the active-batch
+position over the filled prefix exactly like interactive decisions.
+
 ## Session safety
 
 - Session initialization fails if the destination already exists; use `resume`

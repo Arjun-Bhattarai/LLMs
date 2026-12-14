@@ -45,9 +45,13 @@ run must be recorded in the launch decision.
    Outputs only under the Kaggle working directory. Never resume from an
    incompatible checkpoint silently; never copy validation records into
    training. Note: 200K steps will not fit one ~12h Kaggle session —
-   use the periodic checkpoints (every 5,000 steps) and resume this phase
-   cross-session with `--resume-checkpoint` (same `--max-steps`, dataset,
-   and batch settings), which the current trainer validates strictly.
+   the notebook wraps training in an 11-hour budget (SIGINT + grace,
+   progress preserved in periodic checkpoints every 5,000 steps) and
+   resumes the phase cross-session via `--resume-checkpoint` with the
+   same `--max-steps`, dataset, and batch settings, which the current
+   trainer validates strictly. Do not cap sessions by changing
+   `--max-steps`: the trainer rejects resume when scheduler total
+   steps differ from the checkpoint.
 5. Evaluate with `scripts/compare_checkpoints.py` on the approved
    validation split before any longer run is considered.
 

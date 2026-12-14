@@ -24,7 +24,7 @@ run must be recorded in the launch decision.
 | 6 | Protected sources/checkpoints unchanged | SHA-256 vs recorded baselines (sources `3939BEE6…` / `C3170051…`; checkpoints `0E7AD523…`, `7E6126CE…`, `FDFA5618…`) | ✅ verified 2026-12-13 |
 | 7 | Root + Kaggle test suites pass | `pytest tests` and `pytest kaggle_upload/tests` | ✅ 128 / 72 passed (2026-12-13) |
 | 8 | Final dataset build is reproducible: inputs/outputs hash-manifested | `sha256_manifest.json`, approval manifest in build dir | ⚠️ automated build produced 2026-12-14 (`data/experiments/final_dataset_automated/`); human READY build not produced |
-| 9 | Kaggle bundle synced with the READY build (data + builder reports), hashes re-verified | root↔`kaggle_upload/` SHA-256 comparison incl. final-dataset payload | ❌ automated payload not yet synced to Kaggle bundle |
+| 9 | Kaggle bundle synced with the READY build (data + builder reports), hashes re-verified | root↔`kaggle_upload/` SHA-256 comparison incl. final-dataset payload | ⚠️ automated v2 payload copied into `kaggle_upload/data/experiments/final_dataset_automated_v2/` (11/11 files hash-match; train `28F5CEC9…`, validation `C3825DCA…`); tracked-code sync 39/41 (2 intentional bundle-specific files); Kaggle tests 72 passed. Cloud upload to Kaggle still a manual owner step |
 | 10 | Pilot notebook launch gate flipped deliberately (`RUN_PILOT = True`) **only** after #1–9, in a separate reviewed change | `kaggle_sft_train.ipynb` review; never flip silently | ❌ still `False` (correct) |
 | 11 | The preserved 100K reference notebook (`kaggle_sft_100k_train.ipynb`) is **not** used as the pilot | operator instruction recorded here | ✅ noted — do not run |
 

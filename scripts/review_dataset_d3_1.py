@@ -7,6 +7,7 @@ import hashlib
 import heapq
 import json
 import os
+import re
 import sys
 import tempfile
 import uuid
@@ -1121,6 +1122,151 @@ def export_decisions(
     return rich_path, d2_path
 
 
+_PACKET_META_RE = re.compile(
+    r"history_sha256=([0-9A-Fa-f]{64})\s+start_position=(\d+)\s+events=(\d+)"
+)
+_PACKET_DECISION_RE = re.compile(
+    r"^DECISION:\s*(\S+)\s*\|\s*decision:\s*([A-Za-z_]*)\s*(?:\|\s*reason:\s*(.*))?$"
+)
+
+
+def render_review_packet(
+    session: dict[str, Any], rows: list[dict[str, Any]], start_position: int
+) -> str:
+    """Render an editable Markdown review packet for ``rows`` (no decisions made)."""
+    header = [
+        "# D3.1 human review packet",
+        "",
+        f"<!-- d3.1-packet:v1 history_sha256={session['history_sha256']} "
+        f"start_position={start_position} events={len(session['events'])} -->",
+        "",
+        "Fill in each DECISION line **in order**, starting from the first record:",
+        "`DECISION: <key> | decision: include|exclude|needs_review | reason: <why>`",
+        "A meaningful reason is required for every filled decision. Leave a line as",
+        "`decision: pending` to stop the import there (later lines are ignored this",
+        "round and the records stay pending). Blank/`pending` never approves anything.",
+        "Then run: python scripts/review_dataset_d3_1.py import-packet <this file>",
+        "The packet is refused if the session history changed since generation.",
+        "",
+    ]
+    sections = []
+    for row in rows:
+        rendered: list[str] = []
+        _render_record(row, session, rendered.append)
+        sections.append("\n".join(rendered))
+        sections.append(
+            f"DECISION: {row['stable_conversation_id']} | decision: pending | reason: "
+        )
+        sections.append("")
+    return "\n".join(header + sections)
+
+
+def write_review_packet(
+    session: dict[str, Any],
+    rows: list[dict[str, Any]],
+    output_path: str | Path,
+    start_position: int,
+) -> Path:
+    path = _resolve(output_path)
+    if path.exists():
+        raise FileExistsError(f"Review packet already exists: {path}")
+    content = render_review_packet(session, rows, start_position).encode("utf-8")
+    _write_new_file(path, content)
+    return path
+
+
+def parse_review_packet(text: str) -> tuple[dict[str, Any], list[tuple[str, str, str]]]:
+    meta_match = _PACKET_META_RE.search(text)
+    if meta_match is None:
+        raise HumanReviewError("Not a D3.1 review packet (missing packet metadata header)")
+    meta = {
+        "history_sha256": meta_match.group(1).upper(),
+        "start_position": int(meta_match.group(2)),
+        "events": int(meta_match.group(3)),
+    }
+    entries: list[tuple[str, str, str]] = []
+    for line in text.splitlines():
+        match = _PACKET_DECISION_RE.match(line.strip())
+        if match:
+            entries.append((match.group(1), match.group(2).strip(), (match.group(3) or "").strip()))
+    if not entries:
+        raise HumanReviewError("Review packet contains no DECISION lines")
+    return meta, entries
+
+
+def import_review_packet(
+    session: dict[str, Any], packet_path: str | Path, reviewer: str = "reviewer"
+) -> dict[str, Any]:
+    """Append the filled contiguous prefix of a packet through ``save_decision``.
+
+    Safety: the packet header must match the live session (history hash,
+    event count, active position), rows must match the active batch items at
+    that position in order, and no filled record may already have a human
+    decision. All filled rows are validated before the first append.
+    """
+    if not isinstance(reviewer, str) or not reviewer.strip():
+        raise HumanReviewError("Reviewer name cannot be empty")
+    path = _resolve(packet_path)
+    meta, entries = parse_review_packet(path.read_text(encoding="utf-8"))
+    if meta["history_sha256"] != session["history_sha256"].upper():
+        raise HumanReviewError(
+            "Review history changed since this packet was generated; "
+            "generate a fresh packet instead of importing a stale one"
+        )
+    if meta["events"] != len(session["events"]):
+        raise HumanReviewError("Packet event count does not match the live session")
+    active = _read_active(session)
+    if not active.get("active"):
+        raise HumanReviewError("There is no active batch to import a packet into")
+    start = meta["start_position"]
+    if start != active["position"]:
+        raise HumanReviewError(
+            f"Packet start position {start} does not match active position {active['position']}"
+        )
+    expected_keys = [
+        item["stable_conversation_id"] for item in active["items"][start:start + len(entries)]
+    ]
+    if [entry[0] for entry in entries] != expected_keys:
+        raise HumanReviewError("Packet records do not match the next active batch records in order")
+
+    prefix: list[tuple[str, str, str]] = []
+    for sid, decision, reason in entries:
+        if decision in ("", "pending"):
+            break
+        if decision not in DECISIONS:
+            raise HumanReviewError(f"Invalid packet decision {decision!r} for {sid}")
+        if not reason:
+            raise HumanReviewError(f"Packet decision for {sid} is missing its reason")
+        if sid in session["latest_events"]:
+            raise HumanReviewError(f"{sid} already has a human decision; refusing duplicate import")
+        prefix.append((sid, decision, reason))
+
+    imported = []
+    for sid, decision, reason in prefix:
+        allow_replace = session["current"][sid]["decision"] is not None
+        event = save_decision(
+            session, sid, decision, reason, reviewer=reviewer.strip(),
+            allow_replace=allow_replace,
+        )
+        imported.append({
+            "stable_conversation_id": sid,
+            "decision": decision,
+            "sequence": event["sequence"],
+        })
+    if imported:
+        active = _read_active(session)
+        if _recover_active_position(active, session):
+            _write_active(session, active)
+    active = _read_active(session)
+    return {
+        "imported": imported,
+        "imported_count": len(imported),
+        "stopped_at": entries[len(prefix)][0] if len(prefix) < len(entries) else None,
+        "active_position": active["position"],
+        "events_total": len(session["events"]),
+    }
+
+
 def _display_batch_row(row: dict[str, Any], session: dict[str, Any]) -> None:
     _render_record(row, session, print)
 
@@ -1179,6 +1325,22 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("--session-dir", type=Path, default=DEFAULT_SESSION)
     export.add_argument("--output-prefix", type=Path)
 
+    packet = subparsers.add_parser(
+        "packet",
+        help="Write an editable Markdown review packet for the next batch (no decisions made)",
+    )
+    packet.add_argument("--session-dir", type=Path, default=DEFAULT_SESSION)
+    packet.add_argument("--output", type=Path)
+    _add_filter_arguments(packet)
+
+    import_packet = subparsers.add_parser(
+        "import-packet",
+        help="Append decisions filled into a review packet via the official workflow",
+    )
+    import_packet.add_argument("packet", type=Path)
+    import_packet.add_argument("--session-dir", type=Path, default=DEFAULT_SESSION)
+    import_packet.add_argument("--reviewer", default="reviewer")
+
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
@@ -1235,6 +1397,49 @@ def main(argv: list[str] | None = None) -> int:
                     (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
                 )
                 result["saved_to"] = str(output)
+        elif args.command == "packet":
+            session = load_session(args.session_dir)
+            active = _read_active(session)
+            if active.get("active"):
+                start = active["position"]
+                rows = active["items"][start:start + args.limit]
+            else:
+                rows = select_batch(
+                    session, args.group, args.limit, args.split, args.language,
+                    args.audit_flag, args.status, args.source_dataset, args.seed,
+                    order=args.order,
+                )
+                start = 0
+                if rows:
+                    filters = {
+                        "group": args.group, "split": args.split, "language": args.language,
+                        "audit_flags": args.audit_flag, "status": args.status,
+                        "source_dataset": args.source_dataset, "seed": args.seed,
+                        "order": args.order,
+                    }
+                    begin_batch(session, rows, args.group, filters)
+            if not rows:
+                result = {"selected": 0, "message": "No matching records"}
+            else:
+                if args.output is not None:
+                    output_path = args.output
+                else:
+                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                    output_path = session["directory"] / "packets" / f"packet_{stamp}.md"
+                written = write_review_packet(session, rows, output_path, start)
+                result = {
+                    "packet": str(written),
+                    "records": len(rows),
+                    "start_position": start,
+                    "decisions_saved": 0,
+                    "message": (
+                        "Fill DECISION lines in order, then run import-packet. "
+                        "Generating a packet makes no decisions."
+                    ),
+                }
+        elif args.command == "import-packet":
+            session = load_session(args.session_dir)
+            result = import_review_packet(session, args.packet, reviewer=args.reviewer)
         else:
             session = load_session(args.session_dir)
             rich, d2_path = export_decisions(session, args.output_prefix)

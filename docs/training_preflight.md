@@ -1,23 +1,30 @@
 # Training Preflight — Bilingual GPT-2 SFT
 
-Gate for any local or Kaggle SFT training run. **Current status (2026-12-13):
+Gate for any local or Kaggle SFT training run. **Current status (2026-12-14):
 FAIL — training is blocked.** Do not train locally or on Kaggle until every
 item below passes and the responsible human records an explicit launch
 decision. Dataset detail: `docs/bilingual_dataset_readiness.md`.
+
+Two provenance modes may satisfy the dataset items (#1–2), never mixed in
+one build: **human mode** (`build_final_dataset.py`, latest human
+`include` events only) or **automated mode** (`build_automated_dataset.py`,
+owner-approved 2026-12-14; provenance `automated_validation_v1`, never
+labelled human; requires the CLI acknowledgment flag). The mode used for a
+run must be recorded in the launch decision.
 
 ## Gate checklist
 
 | # | Precondition | How verified | Current |
 |---|---|---|---|
-| 1 | ≥2,000 **human-approved** train records (latest D3.1 `include` events only) | `scripts/build_final_dataset.py` exit 0; `readiness_report.json` | ❌ 8 |
-| 2 | ≥250 **human-approved** validation records, isolated from train | builder `validation.jsonl` count + cross-split checks | ❌ 0 |
-| 3 | No AI-baseline/heuristic decision counted as approval | builder provenance filter; `exclusion_report.json` | ✅ enforced (1 AI include excluded) |
-| 4 | Language distribution measured (Nepali / English / mixed / Romanized / uncertain, record + token level) and acceptable for a Nepali-first model | `language_distribution.json`, `token_distribution.json` | ❌ 100% English-heuristic today; mixed = 0 |
+| 1 | ≥2,000 approved train records in ONE mode: human (latest D3.1 `include` events) **or** automated (`automated_validation_v1`) | human: `build_final_dataset.py` exit 0 · automated: `build_automated_dataset.py --i-understand-this-is-automated-not-human` exit 0 | ❌ human 13 · ✅ automated 69,167 |
+| 2 | ≥250 approved validation records in the same mode, isolated from train | builder `validation.jsonl` count + cross-split checks | ❌ human 0 · ✅ automated 2,855 |
+| 3 | No provenance mixing or mislabelling: AI-baseline/heuristic decisions never counted as human; automated records never labelled human | builder provenance filters; `exclusion_report.json`, `automated_approval_manifest.jsonl` | ✅ enforced in both builders |
+| 4 | Language distribution measured (Nepali / English / mixed / Romanized / uncertain, record + token level) and acceptable for a Nepali-first model | `language_distribution.json`, `token_distribution.json` | ⚠️ human: 100% English-heuristic · automated train tokens 79.8% Nepali / 18.9% English / 1.1% mixed / 0.2% Romanized |
 | 5 | No duplicate/cross-split-leaked approved content; encoding clean (UTF-8, no replacement chars) | builder hard-fail checks | ✅ enforced by builder |
 | 6 | Protected sources/checkpoints unchanged | SHA-256 vs recorded baselines (sources `3939BEE6…` / `C3170051…`; checkpoints `0E7AD523…`, `7E6126CE…`, `FDFA5618…`) | ✅ verified 2026-12-13 |
 | 7 | Root + Kaggle test suites pass | `pytest tests` and `pytest kaggle_upload/tests` | ✅ 128 / 72 passed (2026-12-13) |
-| 8 | Final dataset build is reproducible: inputs/outputs hash-manifested | `sha256_manifest.json`, `approval_manifest.jsonl` in build dir | ⚠️ builder ready; READY build not yet produced |
-| 9 | Kaggle bundle synced with the READY build (data + builder reports), hashes re-verified | root↔`kaggle_upload/` SHA-256 comparison incl. `data/experiments/final_dataset…` payload | ❌ blocked by #1–2 |
+| 8 | Final dataset build is reproducible: inputs/outputs hash-manifested | `sha256_manifest.json`, approval manifest in build dir | ⚠️ automated build produced 2026-12-14 (`data/experiments/final_dataset_automated/`); human READY build not produced |
+| 9 | Kaggle bundle synced with the READY build (data + builder reports), hashes re-verified | root↔`kaggle_upload/` SHA-256 comparison incl. final-dataset payload | ❌ automated payload not yet synced to Kaggle bundle |
 | 10 | Pilot notebook launch gate flipped deliberately (`RUN_PILOT = True`) **only** after #1–9, in a separate reviewed change | `kaggle_sft_train.ipynb` review; never flip silently | ❌ still `False` (correct) |
 | 11 | The preserved 100K reference notebook (`kaggle_sft_100k_train.ipynb`) is **not** used as the pilot | operator instruction recorded here | ✅ noted — do not run |
 

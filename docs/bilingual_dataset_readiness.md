@@ -273,3 +273,43 @@ python scripts/build_final_dataset.py `
    into a fresh directory, and update the counts in §"Current status".
 6. Training stays blocked until the builder reports READY (exit 0) and
    `docs/training_preflight.md` passes in full.
+
+## 7. Automated policy mode (owner decision, 2026-12-14)
+
+The project owner explicitly replaced per-record human approval with an
+automated-only policy (`scripts/build_automated_dataset.py`,
+provenance `automated_validation_v1`). This mode is separate from the
+human mode (§5–6, unchanged): records it emits are **automated-approved,
+never human-approved**, and the two builders must never be mixed in one
+output directory. The CLI refuses to run without
+`--i-understand-this-is-automated-not-human`.
+
+Deterministic eligibility (all must pass): SFT-structurally usable;
+no replacement/control characters or standalone `nan` markers; no
+`<think>` blocks; not a translation-task candidate; B1 language-pair
+consistent (system target / user language vs assistant) with no broken
+translation; assistant language certain (not `uncertain`); no B1 quality
+flags (incomplete/repetitive/prompt-echo/nonsensical candidates);
+≤1,024 content tokens; not an exact duplicate within or across splits.
+
+Run on the full protected sources on 2026-12-14 (exit 0,
+`AUTOMATED_READY` vs the same ≥2,000 / ≥250 thresholds), output in
+`data/experiments/final_dataset_automated/` (git-ignored):
+
+| Split | Eligible | Nepali Devanagari | English | Mixed | Romanized |
+|---|---:|---:|---:|---:|---:|
+| Train | 69,167 | 48,692 records / 79.8% tokens | 18,742 / 18.9% | 767 / 1.1% | 966 / 0.2% |
+| Validation | 2,855 | 1,793 / 73.0% | 1,013 / 26.1% | 24 / 0.9% | 25 / 0.1% |
+
+Largest train exclusions: translation-task 24,834; uncertain assistant
+language 10,251; language mismatch 8,290; repetitive pattern 2,946;
+standalone `nan` 2,406; incomplete answer 2,194; `<think>` blocks 1,239;
+not structurally usable 467. Exact-duplicate eligible content: 0.
+
+**Limitations (read before training):** deterministic passing does not
+prove factual correctness, natural Nepali phrasing, or translation
+adequacy, and B1 heuristics can misclassify code-switching/Romanized
+Nepali. The automated pool is a rule-screened corpus, not a
+human-verified corpus. Kaggle synchronization of this payload and the
+`RUN_PILOT` flip remain separate preflight steps
+(`docs/training_preflight.md`).

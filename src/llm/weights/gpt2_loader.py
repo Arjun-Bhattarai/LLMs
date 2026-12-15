@@ -9,8 +9,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from gpt_download3 import download_and_load_gpt2
-
 from llm.gpt.model import GPTModel
 from llm.gpt.config import GPT_CONFIG_124M
 
@@ -216,7 +214,12 @@ def load_pretrained_gpt2(
             f"Unsupported model size: {model_size}"
         )
 
-    # Download/load OpenAI weights
+    # Download/load OpenAI weights. Imported lazily: gpt_download3 pulls in
+    # the optional TensorFlow/requests/tqdm download stack, which is only
+    # needed for this legacy TensorFlow-checkpoint path -- importing this
+    # module (assign/load_weights_into_gpt, most tests) must not require it.
+    from gpt_download3 import download_and_load_gpt2
+
     settings, params = download_and_load_gpt2(
         model_size=model_size,
         models_dir=models_dir,

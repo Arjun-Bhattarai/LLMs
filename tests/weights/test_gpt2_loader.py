@@ -46,6 +46,8 @@ def test_load_pretrained_gpt2_124m():
     GPT-2 124M should load successfully from
     the locally downloaded weights.
     """
+    # Legacy TensorFlow-checkpoint download path is optional (see loader).
+    pytest.importorskip("gpt_download3")
 
     model = load_pretrained_gpt2(
         model_size="124M",
@@ -66,6 +68,7 @@ def test_load_pretrained_gpt2_124m():
 
 def test_pretrained_model_forward():
     """Loaded GPT-2 model should produce valid logits."""
+    pytest.importorskip("gpt_download3")
 
     model = load_pretrained_gpt2(
         model_size="124M",

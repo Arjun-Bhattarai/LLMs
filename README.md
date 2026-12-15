@@ -1,1216 +1,545 @@
-# 🦾 GPT-Style LLM from Scratch — GPT-2 Architecture, Weight Loading & Continued Pretraining
 
-A complete end-to-end implementation of a **GPT-style decoder-only Large Language Model (LLM)** built with PyTorch from first principles.
-
-This project focuses on understanding the internal mechanics of modern LLMs rather than treating them as black-box APIs. It implements the Transformer architecture, GPT-style tokenization and generation, GPT-2 weight loading, checkpointing, continued pretraining, supervised fine-tuning, instruction fine-tuning, and automated evaluation.
-
-The project ultimately takes the custom GPT-2-compatible architecture, loads **OpenAI GPT-2 124M pretrained weights**, and performs **continued pretraining on WikiText-103**.
-
-> This repository is an educational GPT-2 implementation and experimentation
-> project. It is designed to make the training pipeline understandable and
-> reproducible, not to compete with production-scale foundation models.
-
-## 📚 Contents:
-
-* [Highlights](#-highlights)
-* [Quick Start](#-quick-start)
-* [Architecture](#-architecture)
-* [Training Experiments](#-training-experiments)
-* [Kaggle GPU Training](#-kaggle-gpu-continued-training)
-* [Text Generation](#-text-generation)
-* [Fine-Tuning](#-fine-tuning-sms-spam-classification)
-* [Testing](#-testing)
-* [Project Structure](#-project-structure)
-* [Project Status](#-project-status)
-
-## 🚀 Quick Start
-
+<div align="center">
+ 
+# 🦾 GPT-Style LLM from Scratch
+ 
+### GPT-2 Architecture · Pretrained Weight Loading · Continued Pretraining · Fine-Tuning
+ 
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
+![CUDA](https://img.shields.io/badge/CUDA-Mixed_Precision-76B900?style=for-the-badge&logo=nvidia&logoColor=white)
+![Kaggle](https://img.shields.io/badge/Kaggle-T4_GPU-20BEFF?style=for-the-badge&logo=kaggle&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-Local_Eval-000000?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Active-success?style=for-the-badge)
+ 
+**A decoder-only Transformer built from first principles, with no black-box APIs.**
+ 
+</div>
+ 
+---
+ 
+## 📖 Overview
+ 
+This project is an end-to-end implementation of a **GPT-style decoder-only Large Language Model** in PyTorch. It is built to understand how modern LLMs actually work, from the first line of attention code through to pretrained weights, long training runs, and fine-tuning.
+ 
+The custom GPT-2-compatible architecture loads the official **OpenAI GPT-2 124M** weights and is then adapted with **continued pretraining on WikiText-103**, reaching **100,000 optimization steps**. On top of that foundation sit classification fine-tuning, instruction fine-tuning, and an active **Nepali-English bilingual chat SFT** track.
+ 
+> 🎓 **Note:** This is an educational and experimental project. It aims to make the full LLM pipeline understandable and reproducible, not to compete with production-scale foundation models.
+ 
+---
+ 
+## 📚 Table of Contents
+ 
+| | | |
+|---|---|---|
+| [✨ Highlights](#-highlights) | [🏋️ Continued Pretraining](#️-continued-pretraining-on-wikitext-103) | [🎓 Instruction Fine-Tuning](#-instruction-fine-tuning) |
+| [🚀 Getting Started](#-getting-started) | [☁️ Kaggle GPU Training](#️-kaggle-gpu-training) | [🇳🇵 Bilingual SFT Track](#-nepali-english-bilingual-sft-track) |
+| [🧠 Architecture](#-architecture) | [📊 Results](#-results) | [🧪 Testing](#-testing) |
+| [⚙️ Tokenization](#️-tokenization) | [🎲 Text Generation](#-text-generation) | [🧰 Tech Stack](#-tech-stack) |
+| [🔄 Weight Loading](#-gpt-2-weight-loading) | [📱 Spam Classification](#-sms-spam-classification) | [📌 Project Status](#-project-status) |
+ 
+---
+ 
+## ✨ Highlights
+ 
+| 🧠 Model | 🏋️ Training | 🎯 Fine-Tuning & Evaluation |
+|---|---|---|
+| Decoder-only Transformer from scratch | GPT-2 124M pretrained weight loading | SMS spam classification |
+| Scaled dot-product self-attention | Continued pretraining on WikiText-103 | Instruction fine-tuning (SFT) |
+| Causal masking and multi-head attention | FP16 mixed-precision training | Padding-aware loss masking |
+| Custom LayerNorm, GELU, FFN | Full checkpointing and resumption | Loss and perplexity evaluation |
+| Learned positional embeddings | Kaggle T4 GPU continuation to 100K steps | Local Ollama-based response scoring |
+| GPT-2 BPE tokenization | Bilingual Nepali-English SFT | Deterministic baseline-vs-trained comparison |
+ 
+---
+ 
+## 🚀 Getting Started
+ 
 ### Requirements
-
-* Python 3.11 or newer
-* PyTorch 2.0 or newer
-* A CUDA-capable GPU is recommended for GPT-2 training
-* `tiktoken` for GPT-2 BPE tokenization
-
-Install the project dependencies from the repository environment, or install
-the packages required by the specific workflow you want to run. The complete
-training environment is substantially larger than the minimal inference
-requirements.
-
-### Choose a Workflow
-
-| Goal | Recommended entry point |
-| --- | --- |
-| Learn the components | `notebooks/` |
-| Run continued pretraining locally | `scripts/train.py` |
-| Continue a Kaggle WikiText checkpoint | `continue_gpt2_training.ipynb` |
-| Run bilingual SFT locally | `scripts/train_sft.py` |
-| Prepare/review bilingual SFT data | `scripts/dataset_review_d2.py` & `scripts/review_dataset_d3_1.py` |
-| Compare SFT/pretrained checkpoints | `scripts/compare_checkpoints.py` |
-| Run guarded Kaggle SFT pilot | `kaggle_sft_train.ipynb` (bundle in `kaggle_upload/`) |
-| Generate text / chat | `src/llm/inference/` and `scripts/inference.py` |
-| Run the test suite | `tests/` |
-
-The repository includes both instructional notebooks and reusable Python
-modules. The notebooks explain the concepts step by step; the modules and
-scripts provide the repeatable implementation.
-
+ 
+| Requirement | Details |
+|---|---|
+| 🐍 Python | 3.11 or newer |
+| 🔥 PyTorch | 2.0 or newer |
+| 🎮 GPU | CUDA-capable GPU recommended for training |
+| 🔤 Tokenizer | `tiktoken` for GPT-2 BPE |
+ 
+The full training environment is considerably larger than the minimal inference requirements, so install only what your chosen workflow needs.
+ 
+### Choose Your Workflow
+ 
+| 🎯 Goal | 📍 Where to start |
+|---|---|
+| Learn the individual components | Instructional notebooks |
+| Run continued pretraining locally | Main training script |
+| Continue a Kaggle WikiText checkpoint | Kaggle continuation notebook |
+| Run bilingual SFT locally | SFT training script |
+| Prepare and review bilingual SFT data | Dataset review scripts |
+| Compare pretrained and SFT checkpoints | Checkpoint comparison script |
+| Run the guarded Kaggle SFT pilot | Kaggle SFT notebook and upload bundle |
+| Generate text or chat | Inference modules and inference script |
+| Verify everything works | Test suite |
+ 
+> 💡 The **notebooks** explain each concept step by step. The **modules and scripts** provide the repeatable, reusable implementation.
+ 
 ---
-
-## 🚀 Highlights
-
-* 🧠 GPT-style decoder-only Transformer implemented from scratch in PyTorch
-* 🔢 GPT-2 BPE tokenization using `tiktoken`
-* ⚡ Scaled dot-product self-attention
-* 🔒 Causal attention masking
-* 🧩 Multi-head attention
-* 📐 Custom LayerNorm implementation
-* 🔥 GELU activation
-* 🏗️ GPT-style Feed-Forward Networks
-* 🔁 Residual connections
-* 📍 Learned positional embeddings
-* 🎯 Next-token prediction
-* 📦 GPT-2 pretrained weight loading
-* 🔄 Continued pretraining on WikiText-103
-* 💾 Full model + optimizer checkpointing and training resumption
-* 🎲 Temperature, Top-k and multinomial sampling
-* 📊 Loss and perplexity evaluation
-* 📨 SMS spam classification fine-tuning
-* 🎓 Instruction fine-tuning with supervised learning
-* 🧮 Padding-aware `ignore_index` loss masking
-* 🤖 Automated response evaluation using a local Ollama model
-* 🧪 Deterministic baseline-vs-trained model evaluation
-* 🧱 Modular PyTorch architecture with tests
-
+ 
+## 🧠 Architecture
+ 
+The model follows a **GPT-2-style decoder-only Transformer**.
+ 
+### Data Flow
+ 
+| Step | Stage | What happens |
+|:---:|---|---|
+| 1️⃣ | **Input Text** | Raw prompt or training text |
+| ⬇️ | | |
+| 2️⃣ | **GPT-2 BPE Tokenizer** | Text becomes token IDs |
+| ⬇️ | | |
+| 3️⃣ | **Embeddings** | Token embedding plus learned positional embedding |
+| ⬇️ | | |
+| 4️⃣ | **Transformer Block × 12** | LayerNorm → Causal Multi-Head Attention → Residual → LayerNorm → Feed-Forward → Residual |
+| ⬇️ | | |
+| 5️⃣ | **Final LayerNorm** | Normalizes the final hidden states |
+| ⬇️ | | |
+| 6️⃣ | **Output Projection** | Hidden states become vocabulary logits |
+| ⬇️ | | |
+| 7️⃣ | **Next Token** | Prediction for the following token |
+ 
+### Model Configuration (GPT-2 124M)
+ 
+| Component | Value |
+|---|---:|
+| Transformer layers | 12 |
+| Attention heads | 12 |
+| Embedding dimension | 768 |
+| Head dimension | 64 |
+| Context length | 1,024 |
+| Vocabulary size | 50,257 |
+| Feed-forward dimension | 3,072 |
+| Dropout | 0.1 |
+| QKV bias | Enabled |
+| Total parameters | 163,037,184 |
+ 
+### Core Components
+ 
+| Component | Purpose |
+|---|---|
+| ⚡ **Scaled dot-product attention** | Scores how much each token should attend to every other token |
+| 🔒 **Causal masking** | A lower-triangular mask stops tokens from seeing the future, enabling next-token prediction |
+| 🧩 **Multi-head attention** | 12 parallel heads learn different token relationships, then are concatenated and projected |
+| 📐 **LayerNorm** | Custom implementation that stabilizes training |
+| 🔥 **GELU feed-forward** | Per-token non-linear transformation |
+| 🔁 **Residual connections** | Keep gradients flowing through deep stacks |
+ 
 ---
-
-# 🧪 Training Experiments
-
-This project contains two related experiments:
-
-| Experiment | Initialization | Dataset | Status |
-| --- | --- | --- | --- |
-| Original baseline | Pretrained GPT-2 124M | WikiText-103 | Completed at 10K steps |
-| Kaggle continuation | Original 10K checkpoint | WikiText-103 | Verified at 100K total steps |
-
-The model is not trained from random initialization in the main experiment.
-It starts from pretrained GPT-2 weights and adapts them to the WikiText-103
-corpus through continued pretraining.
-
-The reported results are intentionally separated by experiment. The original
-10K run provides the documented baseline comparison, while the Kaggle section
-records the later continuation checkpoint and its validation loss.
-
+ 
+## ⚙️ Tokenization
+ 
+The project starts with a simple custom tokenizer to teach preprocessing fundamentals, then moves to the **GPT-2 BPE tokenizer** (via `tiktoken`) for all real training, evaluation, and generation.
+ 
+| Property | Value |
+|---|---|
+| Vocabulary | 50,257 tokens |
+| Granularity | Subword level |
+| Compatibility | Matches GPT-2 token IDs exactly |
+| Consistency | Identical encoding in training and inference |
+ 
 ---
-
-# 🧠 Architecture
-
-The model follows a **decoder-only Transformer architecture inspired by GPT-2**.
-
-```text
-Input Text
-    │
-    ▼
-GPT-2 BPE Tokenization
-    │
-    ▼
-Token IDs
-    │
-    ├───────────────┐
-    ▼               ▼
-Token Embedding   Positional Embedding
-    │               │
-    └───────┬───────┘
-            ▼
-      Embedding Sum
-            │
-            ▼
-    ┌──────────────────────┐
-    │ Transformer Block ×12 │
-    │                      │
-    │ LayerNorm            │
-    │    ↓                 │
-    │ Causal Multi-Head    │
-    │ Self-Attention       │
-    │    ↓                 │
-    │ Residual Connection  │
-    │    ↓                 │
-    │ LayerNorm            │
-    │    ↓                 │
-    │ Feed-Forward Network │
-    │    ↓                 │
-    │ Residual Connection  │
-    └──────────────────────┘
-            │
-            ▼
-       Final LayerNorm
-            │
-            ▼
-      Output Projection
-            │
-            ▼
-      Vocabulary Logits
-            │
-            ▼
-       Next Token
-```
-
-### GPT-2 124M Configuration
-
-| Component           | Configuration |
-| ------------------- | ------------: |
-| Parameters          |   163,037,184 |
-| Transformer Layers  |            12 |
-| Attention Heads     |            12 |
-| Embedding Dimension |           768 |
-| Head Dimension      |            64 |
-| Context Length      |          1024 |
-| Vocabulary Size     |        50,257 |
-| FFN Dimension       |         3,072 |
-| Dropout             |           0.1 |
-| QKV Bias            |       Enabled |
-
+ 
+## 🔄 GPT-2 Weight Loading
+ 
+A major part of the project is mapping **official OpenAI GPT-2 checkpoint tensors** into the custom PyTorch model.
+ 
+| Stage | Description |
+|:---:|---|
+| 📦 | Official GPT-2 checkpoint |
+| ➡️ | Weight conversion and mapping |
+| ✅ | Shape validation on every assignment |
+| 🏁 | Custom PyTorch GPT model ready to use |
+ 
+**What gets loaded:** token embeddings · positional embeddings · attention Q/K/V projections · attention output projections · feed-forward layers · LayerNorm scale and bias · output projection
+ 
+### Supported GPT-2 Sizes
+ 
+| Model | Parameters |
+|---|---:|
+| GPT-2 Small | 124M |
+| **GPT-2 Medium** | 355M |
+| GPT-2 Large | 774M |
+| GPT-2 XL | 1.5B |
+ 
+The primary experiment uses **GPT-2 Small (124M)**.
+ 
 ---
-
-# ⚙️ Tokenization & Preprocessing
-
-The project initially explores the fundamentals of language-model preprocessing using a custom tokenizer.
-
-### Basic Tokenization
-
-```python
-import re
-
-tokens = re.findall(
-    r"\b\w+\b",
-    raw_text.lower()
-)
-```
-
-The project then progresses to the **GPT-2 BPE tokenizer** using `tiktoken` for GPT-2-compatible training, evaluation, and generation.
-
-```python
-import tiktoken
-
-tokenizer = tiktoken.get_encoding("gpt2")
-```
-
-The GPT-2 tokenizer provides:
-
-* 50,257 vocabulary tokens
-* Subword-level tokenization
-* GPT-2-compatible token IDs
-* Consistent encoding across training and inference
-
+ 
+## 🏋️ Continued Pretraining on WikiText-103
+ 
+The main experiment is **continued pretraining**, not training from random initialization. The model begins with pretrained GPT-2 weights and adapts them to the WikiText-103 corpus.
+ 
+**Training lineage:** Official GPT-2 124M → Pretrained weights loaded → WikiText-103 continued pretraining → Checkpoint resume → 10K steps → Kaggle continuation → 100K steps
+ 
+| 📊 Dataset | Value |
+|---|---:|
+| Training tokens | 119,085,168 |
+| Validation tokens | 249,749 |
+| Context length | 1,024 |
+ 
+| ⚙️ Training setting | Value |
+|---|---|
+| Objective | Autoregressive next-token prediction (cross-entropy) |
+| Optimizer | AdamW |
+| Learning rate | 1e-5 |
+| Weight decay | 0.1 |
+| Batch size | 1 |
+| Precision | FP16 automatic mixed precision |
+ 
+Every checkpoint stores the **model state, optimizer state, training step, epoch, training loss, validation loss, and configuration**, so training can resume exactly where it stopped.
+ 
 ---
-
-# 🏗️ Transformer Implementation
-
-The Transformer is implemented modularly using PyTorch.
-
-## Self-Attention
-
-The implementation computes scaled dot-product attention:
-
-```text
-Q = Query
-K = Key
-V = Value
-
-Attention(Q,K,V)
-        │
-        ▼
-   QKᵀ / √d
-        │
-        ▼
-   Causal Mask
-        │
-        ▼
-      Softmax
-        │
-        ▼
-        × V
-```
-
-## Causal Attention
-
-A lower-triangular mask prevents a token from attending to future tokens.
-
-```text
-Token 1 → ✓
-Token 2 → ✓ ✓
-Token 3 → ✓ ✓ ✓
-Token 4 → ✓ ✓ ✓ ✓
-```
-
-This allows the model to perform autoregressive next-token prediction.
-
-## Multi-Head Attention
-
-The model uses multiple attention heads in parallel:
-
-```text
-Input
-  │
-  ├── Head 1
-  ├── Head 2
-  ├── Head 3
-  ├── ...
-  └── Head 12
-       │
-       ▼
-   Concatenate
-       │
-       ▼
-   Projection
-```
-
-Different heads can learn different relationships between tokens.
-
----
-
-# 🔄 GPT-2 Weight Loading
-
-One of the major components of this project is loading **official pretrained GPT-2 weights into the custom PyTorch implementation**.
-
-The loader maps the original GPT-2 checkpoint tensors into the custom architecture.
-
-```text
-Official GPT-2 Checkpoint
-          │
-          ▼
-   Weight Conversion
-          │
-          ▼
-Custom PyTorch GPT Model
-```
-
-The loader handles:
-
-* Token embeddings
-* Positional embeddings
-* Attention Q/K/V projections
-* Attention output projections
-* Feed-forward layers
-* LayerNorm scale and bias
-* Output projection
-
-The project also validates tensor shapes during weight assignment.
-
-### Supported GPT-2 Configurations
-
-| Model        | Parameters |
-| ------------ | ---------: |
-| GPT-2 Small  |       124M |
-| GPT-2 Medium |       355M |
-| GPT-2 Large  |       774M |
-| GPT-2 XL     |       1.5B |
-
-The primary experiment in this repository uses **GPT-2 124M**.
-
----
-
-# 🏋️ Continued Pretraining on WikiText-103
-
-The main training experiment performs **continued pretraining**, rather than training a 124M-parameter language model from random initialization.
-
-The training lineage is:
-
-```text
-Official OpenAI GPT-2 124M
-          │
-          ▼
-Pretrained GPT-2 Weights
-          │
-          ▼
-WikiText-103 Continued Pretraining
-          │
-          ▼
-Checkpoint Resume
-          │
-          ▼
-10,000 Optimization Steps
-```
-
-### Dataset
-
-WikiText-103 was used as the continued-pretraining corpus.
-
-```text
-Training tokens:   119,085,168
-Validation tokens:     249,749
-Context length:           1,024
-```
-
-### Training Objective
-
-The model is trained using autoregressive next-token prediction:
-
-```text
-Input:
-The history of
-
-Target:
-history of the world
-```
-
-The training objective is standard cross-entropy language-model loss.
-
-### Training Configuration
-
-* Model: GPT-2 124M
-* Optimizer: AdamW
-* Learning rate: `1e-5`
-* Context length: 1024
-* Batch size: 1
-* Mixed precision: FP16 AMP
-* Dataset: WikiText-103
-* Maximum training steps: 10,000
-
-The final checkpoint contains:
-
-* Model state
-* Optimizer state
-* Training metadata
-* Validation loss
-* Training loss
-* Configuration
-
----
-
-# ☁️ Kaggle GPU Continued Training
-
-The 10K-step checkpoint was continued on Kaggle using a Tesla T4 GPU. The
-Kaggle notebook uses the same GPT-2 tokenizer, model configuration, dataset
-preprocessing, and optimizer settings as the original experiment.
-
-## Kaggle Dataset Contents
-
-The project dataset contains the source code, prepared WikiText training and
-validation files, GPT-2 124M files, the original checkpoint, and the project
-configuration files.
-
-The continued-training checkpoints are stored separately because PyTorch
-checkpoint files are large and are ignored by Git. The final local checkpoint
-is `gpt2_wikitext_100k.pt`; earlier checkpoints remain available through the
-project's Kaggle Datasets.
-
-Checkpoints should be attached to Kaggle notebooks as Kaggle Datasets, not
-committed to GitHub. If an earlier trained model is ever needed, retrieve its
-checkpoint from the corresponding Kaggle Dataset.
-
-## Kaggle Environment
-
-Enable a GPU in the Kaggle notebook settings and install `tiktoken`. The
-project and checkpoint are mounted read-only under `/kaggle/input`, while
-training outputs must be written to `/kaggle/working`. If Kaggle assigns a
-different dataset slug, locate the mounted previous checkpoint and use that
-path as the resume checkpoint.
-
-## Resuming Training
-
-The 100K checkpoint was created by repeatedly resuming earlier checkpoints,
-starting with the original 10K checkpoint. Its verified comparison results
-are:
-
+ 
+## ☁️ Kaggle GPU Training
+ 
+The 10K-step checkpoint was continued on a **Tesla T4 GPU on Kaggle**, using the same tokenizer, model configuration, preprocessing, and optimizer settings as the original run.
+ 
+### Verified 100K Checkpoint
+ 
 | Metric | Value |
-| --- | ---: |
+|---|---:|
 | Model | GPT-2 124M |
-| Global step | 99,999 |
 | Completed steps | 100,000 |
+| Global step | 99,999 |
 | Training loss | 2.4845 |
 | Validation loss | 2.6695 |
 | Context length | 1,024 |
 | Batch size | 1 |
-| Learning rate | `1e-5` |
-| Weight decay | `0.1` |
+| Learning rate | 1e-5 |
 | Precision | FP16 AMP on CUDA |
-
-To continue training, attach the latest checkpoint from Kaggle Datasets,
-recreate the model and optimizer with the same configuration, and pass the
-checkpoint to the existing training loop.
-
-The target is a total global step, not the number of additional steps. Keep
-the previous Kaggle checkpoint available until a later run has loaded its
-replacement successfully.
-
-## Tokens Processed
-
-With a batch size of 1 and a context length of 1,024, each optimization step
-processes approximately 1,024 token positions. This corresponds to
-approximately 102.4 million processed token positions at 100,000 steps.
-
-These are processed token positions, not necessarily unique tokens. The
-training corpus is reused across optimization steps.
-
-## Saving Checkpoints
-
-Checkpoint files must be saved under `/kaggle/working`, such as
-`gpt2_wikitext_100k.pt`. After a run finishes, verify the saved global step
-and validation loss before closing the session.
-
-Publish the resulting `.pt` file as a Kaggle Dataset or store it locally.
-Do not commit it to GitHub; the repository `.gitignore` excludes `*.pt`, and
-GitHub's regular file limit is much smaller than these checkpoints.
-
-## Generating Text from a Trained Checkpoint
-
-After training, load the saved model state with the GPT-2 tokenizer and use
-the repository's generation utilities to generate text from a prompt. A
-temperature of 0.8 and top-k sampling of 50 are suitable starting settings.
-The model is trained for autoregressive continuation. It is not an
-instruction-following chatbot unless it is additionally fine-tuned on
-instruction-response data.
-
+ 
+### Good to Know
+ 
+| 📌 Topic | Details |
+|---|---|
+| **Token positions processed** | About 1,024 per step, so roughly 102.4M positions at 100K steps. These are processed positions, not unique tokens, since the corpus is reused. |
+| **Resuming** | Attach the latest checkpoint as a Kaggle Dataset and rebuild the model and optimizer with the same configuration. The target is a *total* global step, not additional steps. |
+| **Saving** | Write outputs to the Kaggle working directory and verify the saved global step and validation loss before closing the session. |
+| **Storage** | Checkpoints are large and excluded from Git. Keep them in Kaggle Datasets or local storage, never GitHub. |
+| **Safety tip** | Keep the previous checkpoint until a later run has successfully loaded its replacement. |
+ 
 ---
-
-# 📊 Continued Pretraining Results
-
-The strongest experiment compares the original pretrained GPT-2 against the **10K-step WikiText-103 continued-pretrained model** on the same deterministic validation batches.
-
-### WikiText-103 Validation
-
-| Metric             | Original GPT-2 | 10K Continued Pretraining |
-| ------------------ | -------------: | ------------------------: |
-| Cross-Entropy Loss |         3.2210 |                **2.7844** |
-| Perplexity         |        25.0531 |               **16.1897** |
-| PPL Improvement    |              — |                **35.38%** |
-| Loss Improvement   |              — |                **13.56%** |
-
-### Key Result
-
-> **WikiText-103 validation perplexity decreased from 25.05 to 16.19 — a 35.38% improvement after 10K continued-pretraining steps.**
-
-This provides a direct quantitative comparison between the original GPT-2 weights and the continued-pretrained model.
-
+ 
+## 📊 Results
+ 
+### 🏆 WikiText-103 Validation (Original vs 10K Continued Pretraining)
+ 
+| Metric | Original GPT-2 | After 10K Steps |
+|---|---:|---:|
+| Cross-entropy loss | 3.2210 | **2.7844** |
+| Perplexity | 25.0531 | **16.1897** |
+| Loss improvement | n/a | **13.56%** |
+| Perplexity improvement | n/a | **35.38%** |
+ 
+> ✅ **Key result:** Validation perplexity fell from **25.05 to 16.19**, a **35.38% improvement**, after only 10K continued-pretraining steps.
+ 
+### 📈 Longer Training (50K vs 100K)
+ 
+| Checkpoint | Validation Loss | Perplexity |
+|---|---:|---:|
+| 50K steps | 2.7123 | 15.0640 |
+| **100K steps** | **2.6695** | **14.4332** |
+ 
+### 🔬 Domain-Shift Evaluation
+ 
+The model was also tested on *The Verdict*, a separate corpus that was **not** the pretraining target.
+ 
+| Metric | Original GPT-2 | 10K WikiText GPT-2 |
+|---|---:|---:|
+| Loss | 3.5328 | 4.3719 |
+| Perplexity | 34.2201 | 79.1920 |
+ 
+> ⚠️ **Takeaway:** Improving on a target corpus does not automatically improve every other domain. The model became better adapted to WikiText-style text and worse on this unrelated corpus. The result is kept in the project deliberately, to give an honest picture of the experiment.
+ 
 ---
-
-# 🔬 Domain-Shift Evaluation
-
-The model was also evaluated on **The Verdict**, a separate text corpus that was not the continued-pretraining target.
-
-| Metric     | Original GPT-2 | 10K WikiText GPT-2 |
-| ---------- | -------------: | -----------------: |
-| Loss       |         3.5328 |             4.3719 |
-| Perplexity |        34.2201 |            79.1920 |
-
-The increase in perplexity demonstrates an important property of continued pretraining:
-
-**Improving performance on a target corpus does not necessarily improve performance on every other domain.**
-
-The model became more adapted to WikiText-style text while becoming less suited to this separate evaluation corpus.
-
-This result is retained as part of the evaluation rather than hidden, providing a more complete picture of the experiment.
-
+ 
+## 🎲 Text Generation
+ 
+**Pipeline:** Prompt → Tokenizer → Model → Next-token logits → Temperature scaling → Top-k filtering → Multinomial sampling → Generated token → *repeat*
+ 
+| Technique | Effect |
+|---|---|
+| 🌡️ **Temperature** | Low values are more deterministic. High values are more diverse. |
+| 🎯 **Top-k sampling** | Restricts sampling to the *k* most probable tokens |
+| 🎰 **Multinomial sampling** | Draws the next token from the filtered distribution |
+| 🪟 **Context management** | Trims input to fit the model's window |
+| 🛑 **EOS handling** | Stops generation where applicable |
+ 
+> 💡 **Suggested starting point:** temperature **0.8** and top-k **50**.
+> The pretrained model is built for *continuation*. It only follows instructions after instruction fine-tuning.
+ 
 ---
-
-# 🎲 Text Generation
-
-The project supports autoregressive text generation.
-
-### Generation Pipeline
-
-```text
-Prompt
-  │
-  ▼
-GPT-2 Tokenizer
-  │
-  ▼
-Token IDs
-  │
-  ▼
-GPT Model
-  │
-  ▼
-Next-Token Logits
-  │
-  ▼
-Temperature Scaling
-  │
-  ▼
-Top-k Filtering
-  │
-  ▼
-Multinomial Sampling
-  │
-  ▼
-Generated Token
-  │
-  └──────────► Repeat
-```
-
-### Temperature
-
-Controls randomness during generation:
-
-```text
-Low temperature
-      ↓
-More deterministic
-
-High temperature
-      ↓
-More diverse
-```
-
-### Top-k Sampling
-
-Restricts sampling to the `k` most probable tokens before sampling.
-
-The project also supports:
-
-* Multinomial sampling
-* Autoregressive decoding
-* Context-window management
-* EOS handling where applicable
-
----
-
-# 💾 Checkpointing
-
-Training checkpoints store the complete training state.
-
-```text
-Checkpoint
-    │
-    ├── Model State
-    ├── Optimizer State
-    ├── Training Step
-    ├── Epoch
-    ├── Training Loss
-    ├── Validation Loss
-    └── Configuration
-```
-
-This allows training to resume without restarting from the beginning.
-
-The original 10K WikiText checkpoint was:
-
-```text
-Available from the project's Kaggle Datasets
-```
-
-Original baseline checkpoint:
-
-```text
-Global step: 9999
-Epoch:       4
-```
-
-The verified Kaggle continuation checkpoint reached 100,000 completed steps
-and is stored locally as `gpt2_wikitext_100k.pt`. Earlier trained checkpoints
-are available in Kaggle Datasets if they are needed for comparison or
-resuming. Large PyTorch checkpoint files are ignored by Git and should be
-stored in Kaggle Datasets, local storage, or another model-artifact registry
-rather than committed to GitHub.
-
----
-
-# 📱 Fine-Tuning: SMS Spam Classification
-
-The pretrained GPT model is also fine-tuned for binary SMS classification using the SMS Spam Collection dataset.
-
-### Labels
-
-```text
-ham  → 0
-spam → 1
-```
-
-### Pipeline
-
-```text
-Raw SMS
-   │
-   ▼
-Tokenization
-   │
-   ▼
-Padding / Truncation
-   │
-   ▼
-SpamDataset
-   │
-   ▼
-DataLoader
-   │
-   ▼
-GPT Fine-Tuning
-   │
-   ▼
-Spam / Ham Prediction
-```
-
-### Dataset Processing
-
-The pipeline includes:
-
-* Pandas-based dataset loading
-* Class balancing
-* Random shuffling
-* Train / validation / test splitting
-* Custom `SpamDataset`
-* Sequence truncation
-* Sequence padding
-* GPT-based classification
-
-### Classification Results
-
+ 
+## 📱 SMS Spam Classification
+ 
+The pretrained GPT is fine-tuned for **binary SMS classification** (ham = 0, spam = 1) on the SMS Spam Collection dataset.
+ 
+**Pipeline:** Raw SMS → Tokenization → Padding and truncation → Custom dataset → DataLoader → GPT fine-tuning → Spam / Ham prediction
+ 
+**Data processing:** Pandas loading · class balancing · random shuffling · train/validation/test split · custom dataset class
+ 
 | Epoch | Train Accuracy | Validation Accuracy |
-| ----: | -------------: | ------------------: |
-|     1 |          70.0% |               72.5% |
-|     2 |          82.5% |               85.0% |
-|     3 |          90.0% |               90.0% |
-|     4 |         100.0% |               97.5% |
-|     5 |         100.0% |               97.5% |
-
-**Training time:** 15.82 minutes
-
+|:---:|---:|---:|
+| 1 | 70.0% | 72.5% |
+| 2 | 82.5% | 85.0% |
+| 3 | 90.0% | 90.0% |
+| 4 | 100.0% | 97.5% |
+| 5 | 100.0% | 97.5% |
+ 
+⏱️ **Training time:** 15.82 minutes
+ 
 ---
-
-# 🎓 Instruction Fine-Tuning
-
-The project also implements supervised instruction fine-tuning (SFT).
-
-The instruction dataset contains approximately 1,100 instruction-response examples.
-
-Each sample contains:
-
-```text
-Instruction
-Input
-Response
-```
-
-### Prompt Format
-
-```text
-Below is an instruction that describes a task.
-
-Write a response that appropriately completes the request.
-
-### Instruction:
-<instruction>
-
-### Input:
-<input>
-
-### Response:
-<output>
-```
-
-### Dataset Split
-
-```text
-85% Training
-10% Test
-5% Validation
-```
-
+ 
+## 🎓 Instruction Fine-Tuning
+ 
+Supervised fine-tuning teaches the model to follow instructions using roughly **1,100 instruction-response examples**.
+ 
+| Item | Details |
+|---|---|
+| **Sample structure** | Instruction · Input · Response |
+| **Prompt style** | Standard instruction template with labelled Instruction, Input, and Response sections |
+| **Data split** | 85% train · 10% test · 5% validation |
+ 
 ### Custom Collation
-
-The instruction fine-tuning pipeline implements:
-
-* GPT-2 tokenization
-* End-of-sequence token handling
-* Variable-length sequence padding
-* Input/target next-token shifting
-* `ignore_index=-100` masking
-* Padding exclusion from loss calculation
-* Maximum context length of 1024
-
-The resulting training objective focuses the model on learning the response sequence while ignoring padded positions.
-
-### Pipeline
-
-```text
-Instruction Dataset
-        │
-        ▼
-Prompt Formatting
-        │
-        ▼
-GPT-2 Tokenization
-        │
-        ▼
-InstructionDataset
-        │
-        ▼
-Custom Collate Function
-        │
-        ├── Padding
-        ├── Next-token shifting
-        └── ignore_index masking
-        │
-        ▼
-DataLoader
-        │
-        ▼
-Supervised Fine-Tuning
-        │
-        ▼
-Instruction-Following Generation
-```
-
+ 
+| Feature | Purpose |
+|---|---|
+| End-of-sequence handling | Marks where responses finish |
+| Variable-length padding | Batches sequences of different sizes |
+| Next-token shifting | Builds inputs and targets |
+| Ignore-index masking (-100) | Padding is excluded from the loss |
+| 1,024 max context | Matches the model's window |
+ 
+The objective focuses learning on the **response tokens** while ignoring padding.
+ 
+**Pipeline:** Instruction dataset → Prompt formatting → Tokenization → Dataset → Custom collate → DataLoader → SFT → Instruction-following generation
+ 
 ---
-
-# 🏃 Training & Evaluation Infrastructure
-
-The repository contains reusable training and evaluation utilities.
-
-### Training Loop
-
-The training infrastructure supports:
-
-* Reproducibility seeds
-* GPU/CPU device selection
-* Automatic mixed precision
-* Gradient scaling
-* Training loss tracking
-* Validation loss tracking
-* Tokens-seen tracking
-* Periodic evaluation
-* Checkpoint saving
-* Checkpoint resumption
-* Wall-clock timing
-
-### Evaluation
-
-The evaluation framework supports:
-
-* Cross-entropy loss
-* Perplexity
-* Deterministic validation batches
-* Baseline-vs-trained comparisons
-* Text generation comparisons
-* Dataset-specific evaluation
-* JSON result storage
-* Generation sample storage
-
-Evaluation results are stored in:
-
-```text
-results/
-├── evaluation.json
-└── generation_samples.txt
-```
-
+ 
+## 🤖 Automated Evaluation with Ollama
+ 
+Instruction-following responses are scored by a **locally running Ollama model**, with no hosted LLM API required.
+ 
+| Step | Description |
+|:---:|---|
+| 1️⃣ | Test dataset loaded |
+| 2️⃣ | Ollama process check (via `psutil`) |
+| 3️⃣ | Scoring prompt constructed |
+| 4️⃣ | Local Ollama API called (via `urllib`) |
+| 5️⃣ | Integer score extracted from the response |
+| 6️⃣ | Scores aggregated across the test set |
+ 
+**Design choices:** fixed generation settings for reproducibility · integer-only score extraction · graceful handling of conversion errors · batch evaluation
+ 
 ---
-
-# 🤖 Automated Response Evaluation with Ollama
-
-Instruction-following responses can be evaluated automatically using a locally running Ollama model.
-
-### Evaluation Pipeline
-
-```text
-Test Dataset
-     │
-     ▼
-Ollama Process Check
-     │
-     ▼
-Prompt Construction
-     │
-     ▼
-Local Ollama API
-     │
-     ▼
-Response
-     │
-     ▼
-Integer Score Extraction
-     │
-     ▼
-Aggregated Evaluation
-```
-
-The implementation uses:
-
-* `psutil` for process monitoring
-* `urllib.request` for local API communication
-* Fixed generation settings for reproducibility
-* Integer-only score extraction
-* Graceful conversion error handling
-* Batch evaluation
-
-No external hosted LLM API is required for this evaluation pipeline.
-
+ 
+## 🇳🇵 Nepali-English Bilingual SFT Track
+ 
+The active development track adapts the 124M model for **Nepali-English bilingual chat**.
+ 
+### 🧩 Components
+ 
+| Area | What it does |
+|---|---|
+| **Attention masking** | Adds optional key-padding masks that combine cleanly with causal masking |
+| **SFT formatting** | Handles multi-turn system, user, and assistant conversations with end-of-text termination |
+| **Loss masking** | Only assistant tokens contribute to the loss |
+| **Training features** | Cosine decay with warmup · gradient accumulation · AMP · atomic checkpointing · strict resume validation · weights-only initialization |
+| **Evaluation** | Compares any named checkpoints on identical validation batches and fixed prompts, reporting overall and per-language loss and perplexity, UTF-8 completeness, EOS stopping, repetition, and prompt echo |
+| **Inference** | Interactive chat CLI with optional system prompt, context trimming, and UTF-8 boundary-safe decoding |
+ 
+### 🗂️ Dataset Curation
+ 
+| Dataset | Records |
+|---|---:|
+| Source training split | 118,014 |
+| Source validation split | 4,377 |
+ 
+Quality audits found **translation noise, `<think>` monologues, system-prompt mismatches, and non-bilingual entries**. That led to two separate curation modes that are never mixed:
+ 
+| | 👤 Human Review Mode | 🤖 Automated Validation Mode |
+|---|---|---|
+| **Approach** | Strict manual review of every record | Deterministic rule-based screening of the full source |
+| **Checks** | Include / exclude / needs-review decisions | SFT structure · encoding corruption · language-pair consistency · quality flags · no think blocks · no translation tasks · within-context length · no duplicates |
+| **Output** | Latest human "include" events only | **69,167 train / 2,855 validation** |
+| **Provenance** | Human | `automated_validation_v1` (never labelled human) |
+| **Status** | In progress: 31 events reviewed (13 include, 16 exclude, 2 needs review) | Built and hash-verified |
+ 
+**Automated dataset composition (train tokens):**
+ 
+| Devanagari Nepali | English | Mixed | Romanized |
+|---:|---:|---:|---:|
+| 79.8% | 18.9% | 1.1% | 0.2% |
+ 
+> ⚠️ Passing deterministic checks does **not** prove factual correctness or natural Nepali phrasing.
+ 
+**Human-review workflow improvements:** decision-provenance labels · Nepali-first batch ordering · offline review packets with validated, append-only import · AI or heuristic suggestions are never converted into human approvals.
+ 
+### 🚦 Current Readiness
+ 
+| Area | Status |
+|---|---|
+| 👤 **Human-mode dataset** | 🔴 Not ready. Only a handful of approved records so far and no validation set yet. |
+| 🤖 **Automated dataset** | 🟢 Built, with 11 of 11 files hash-verified locally |
+| ☁️ **Kaggle setup** | 🟢 Setup and guard cells ran successfully (counts, hashes, and checkpoint verified) |
+| 🏃 **Pilot training** | 🟡 Not launched. Gated behind a manual flag until a separate launch commit. |
+| 🔐 **Upload to Kaggle** | 🟡 Manual owner step pending |
+ 
+### 🎯 Planned Pilot
+ 
+| Setting | Value |
+|---|---|
+| Starting point | Verified 100K bilingual SFT checkpoint weights |
+| Additional steps | 200,000 (300K cumulative) |
+| Optimizer state | Fresh optimizer and scheduler (weights-only init) |
+| Session budget | 11 hours, with clean stop and cross-session resume |
+| Checkpointing | Periodic, every 5,000 steps |
+| Guards | Automated-ready status · minimum 2,000 train and 250 validation records · full SHA-256 manifest verification |
+ 
+> ℹ️ A 200K-step phase cannot fit in one ~12-hour Kaggle session, so the notebook stops cleanly at its time budget and resumes from periodic checkpoints with identical settings.
+ 
 ---
-
-# 🧪 Testing
-
-The repository contains tests covering major project components:
-
-```text
-tests/
-├── attention/
-├── decoding/
-├── finetuning/
-├── gpt/
-├── inference/
-├── instruction_tuning/
-├── preprocessing/
-├── training/
-├── transformer/
-└── weights/
-```
-
-The project is structured so that individual components can be tested independently.
-
-Run the focused test suites cleanly (use `--basetemp` and isolated cache flags on restricted environments):
-
-```bash
-python -m pytest -q -p no:cacheprovider tests
-python -m pytest -q -p no:cacheprovider kaggle_upload/tests
-```
-
+ 
+## 🏃 Training & Evaluation Infrastructure
+ 
+| 🏋️ Training Loop | 📊 Evaluation Framework |
+|---|---|
+| Reproducibility seeds | Cross-entropy loss |
+| GPU / CPU device selection | Perplexity |
+| Automatic mixed precision | Deterministic validation batches |
+| Gradient scaling | Baseline vs trained comparisons |
+| Train and validation loss tracking | Text generation comparisons |
+| Tokens-seen tracking | Dataset-specific evaluation |
+| Periodic evaluation | JSON result storage |
+| Checkpoint save and resume | Saved generation samples |
+| Wall-clock timing | |
+ 
 ---
-
-# 📁 Project Structure
-
-```text
-LLMs/
-│
-├── checkpoints/
-│   └── gpt2_wikitext_100k.pt
-│
-├── data/
-│   ├── the-verdict.txt
-│   └── wikitext-103/
-│       ├── train.txt
-│       └── validation.txt
-│
-├── docs/
-│   ├── LLM_From_Scratch_Documentation.pdf
-│   └── LLM_From_Scratch_workflow.png
-│
-├── gpt2/
-│   ├── 124M/
-│   └── 355M/
-│
-├── notebooks/
-│   ├── attention/
-│   ├── decoding/
-│   ├── finetuning/
-│   ├── gpt/
-│   ├── instruction_tuning/
-│   ├── preprocessing/
-│   ├── training/
-│   ├── transformer/
-│   └── weights/
-│
-├── scripts/
-│   ├── benchmark_gpt2.py
-│   ├── evaluate.py
-│   ├── inference.py
-│   ├── prepare_wikitext.py
-│   ├── train.py
-│   └── verify_training_setup.py
-│
-├── src/
-│   └── llm/
-│       ├── attention/
-│       ├── decoding/
-│       ├── finetuning/
-│       ├── gpt/
-│       ├── inference/
-│       ├── instruction_tuning/
-│       ├── preprocessing/
-│       ├── training/
-│       ├── transformer/
-│       └── weights/
-│
-├── tests/
-│   ├── attention/
-│   ├── decoding/
-│   ├── finetuning/
-│   ├── gpt/
-│   ├── inference/
-│   ├── instruction_tuning/
-│   ├── preprocessing/
-│   ├── training/
-│   ├── transformer/
-│   └── weights/
-│
-├── results/
-│   ├── evaluation.json
-│   └── generation_samples.txt
-│
-└── workflow/
-    └── LLM_From_Scratch_workflow.png
-```
-
+ 
+## 🧪 Testing
+ 
+The repository includes automated tests for every major component, so each piece can be verified independently.
+ 
+| 🧩 Covered Area | 🧩 Covered Area | 🧩 Covered Area |
+|---|---|---|
+| Attention | Decoding | Fine-tuning |
+| GPT model | Inference | Instruction tuning |
+| Preprocessing | Training | Transformer blocks |
+| Weight loading | Kaggle upload bundle | |
+ 
 ---
-
-# 🧰 Tech Stack
-
-### Programming
-
-* Python
-
-### Deep Learning
-
-* PyTorch
-* CUDA
-* Automatic Mixed Precision
-
-### NLP
-
-* tiktoken
-* GPT-2 BPE tokenizer
-
-### Data Processing
-
-* NumPy
-* Pandas
-* Regular Expressions
-
-### Visualization
-
-* Matplotlib
-
-### Local AI
-
-* Ollama
-
-### System / Utilities
-
-* psutil
-* urllib
-* JSON
-* PyTorch checkpointing
-
+ 
+## 🧰 Tech Stack
+ 
+| Category | Tools |
+|---|---|
+| 💻 **Language** | Python |
+| 🔥 **Deep Learning** | PyTorch · CUDA · Automatic Mixed Precision |
+| 📝 **NLP** | tiktoken · GPT-2 BPE tokenizer |
+| 🗃️ **Data** | NumPy · Pandas · Regular expressions |
+| 📈 **Visualization** | Matplotlib |
+| 🏠 **Local AI** | Ollama |
+| 🛠️ **Utilities** | psutil · urllib · JSON · PyTorch checkpointing |
+ 
 ---
-
-# 🔄 Complete Project Pipeline
-
-```text
-                    ┌──────────────────────┐
-                    │    Raw Text/Data     │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ Tokenization &       │
-                    │ Preprocessing        │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ GPT-Style Transformer│
-                    │ Implemented in PyTorch│
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ Official GPT-2       │
-                    │ Weight Loading       │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ Continued Pretraining│
-                    │ on WikiText-103      │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ Checkpointing &      │
-                    │ Training Resumption  │
-                    └──────────┬───────────┘
-                               │
-                ┌──────────────┴──────────────┐
-                ▼                             ▼
-       ┌─────────────────┐          ┌─────────────────┐
-       │ Text Generation │          │ Fine-Tuning     │
-       └────────┬────────┘          └────────┬────────┘
-                │                            │
-                │                   ┌────────┴────────┐
-                │                   ▼                 ▼
-                │            SMS Classification   Instruction SFT
-                │                                      │
-                │                                      ▼
-                │                              Response Generation
-                │                                      │
-                │                                      ▼
-                │                               Ollama Evaluation
-                │
-                └──────────────┬───────────────────────┘
-                               ▼
-                    ┌──────────────────────┐
-                    │ Evaluation & Results │
-                    └──────────────────────┘
-```
-
+ 
+## 🔄 Complete Project Pipeline
+ 
+| Stage | Description |
+|:---:|---|
+| 1️⃣ | **Raw text and data** |
+| 2️⃣ | **Tokenization and preprocessing** |
+| 3️⃣ | **GPT-style Transformer** implemented in PyTorch |
+| 4️⃣ | **Official GPT-2 weight loading** |
+| 5️⃣ | **Continued pretraining** on WikiText-103 |
+| 6️⃣ | **Checkpointing and training resumption** |
+| 7️⃣ | **Branches into:** 🎲 Text generation · 📱 SMS classification · 🎓 Instruction SFT · 🇳🇵 Bilingual SFT |
+| 8️⃣ | **Evaluation and results** (including Ollama scoring) |
+ 
 ---
-
-# 🤖 MCP Integration
-
-The repository can be accessed by MCP-compatible AI development tools through GitMCP.
-
-Repository:
-
-`https://gitmcp.io/Arjun-Bhattarai/LLMs`
-
-Example configuration:
-
-```json
-{
-  "servers": {
-    "LLMs Docs": {
-      "type": "sse",
-      "url": "https://gitmcp.io/Arjun-Bhattarai/LLMs"
-    }
-  }
-}
-```
-
-This can be used by compatible AI coding assistants to:
-
+ 
+## 🤖 MCP Integration
+ 
+The repository can be explored by MCP-compatible AI coding tools through **GitMCP**.
+ 
+🔗 **Endpoint:** `https://gitmcp.io/Arjun-Bhattarai/LLMs`
+ 
+Add it as an SSE server named "LLMs Docs" in your tool's MCP settings. Compatible assistants can then:
+ 
 * Explain the Transformer implementation
 * Locate specific modules
 * Navigate the training pipeline
-* Understand fine-tuning components
+* Understand the fine-tuning components
 * Explore the project architecture
-
+ 
 ---
-
-# 📌 Project Status
-
-## ✅ Verified Project Status
-
-The project currently covers the main experimental lifecycle of a GPT-style
-language model:
-
-```text
-Architecture
-     ↓
-Tokenization
-     ↓
-Transformer Implementation
-     ↓
-GPT-2 Weight Loading
-     ↓
-Continued Pretraining
-     ↓
-Checkpointing
-     ↓
-Text Generation
-     ↓
-Classification Fine-Tuning
-     ↓
-Instruction Fine-Tuning
-     ↓
-Automated Evaluation
-```
-
-### Verified Milestones
-
-* GPT-2 124M architecture implemented and tested.
-* OpenAI GPT-2 weights loaded into the custom PyTorch model.
-* WikiText-103 continued pretraining completed for 10,000 steps.
-* Kaggle GPU WikiText continuation completed for 20,000 and 100,000 total steps.
-* Bilingual Nepali-English SFT pipeline (`src/llm/preprocessing/sft_dataset.py`, `src/llm/training/sft_trainer.py`, `scripts/train_sft.py`) implemented and verified with synthetic unit/integration tests.
-* Arbitrary-checkpoint comparison CLI (`scripts/compare_checkpoints.py`) and complete UTF-8 inference pipeline (`src/llm/inference/`) implemented and tested.
-* Synchronized Kaggle deployment bundle staged in `kaggle_upload/`.
-* D3.1 human-review efficiency upgrades: decision-provenance labels (human vs AI baseline), `--order nepali-first` batch ordering, and offline review packets with validated append-only import.
-* Automated-validation dataset builder (`scripts/build_automated_dataset.py`) producing a rule-screened pool (69,167 train / 2,855 validation) under honest `automated_validation_v1` provenance — never labelled human.
-* Kaggle pilot notebook retargeted to the automated dataset and prepared to continue from the verified 100K checkpoint for 200,000 additional steps (300K cumulative) under an 11-hour session budget (`RUN_PILOT = False` until a separate launch commit).
-
-## 🇳🇵🇬🇧 Nepali-English Bilingual SFT Pipeline & Current Readiness
-
-The active development track extends the 124M-parameter GPT-2 model (50,257 BPE vocabulary, 1,024-token context) for **Nepali-English bilingual chat supervised fine-tuning**:
-
-* **Architecture & Attention Masking**: Preserves the custom GPT-2 124M architecture while supporting optional `(B, T)` key-padding `attention_mask` combined cleanly with causal masking inside `MultiHeadAttention` and `TransformerBlock`.
-* **Dataset Curation & Screening**: Source splits live under `data/bilingual_sft/` (118,014 training records; 4,377 validation records). Quality audits (`scripts/audit_bilingual_sft.py`, `scripts/audit_sft_markers.py`) identified translation noise, `<think>` monologues, system-prompt mismatches, and non-bilingual OASST1 entries, prompting a strict human-review curation pipeline (`scripts/dataset_review_d2.py`, `scripts/review_dataset_d3_1.py`, `scripts/triage_dataset_d3_2.py`). The live D3.1 session holds **31 human events (13 include / 16 exclude / 2 needs_review)** at position 31/50 in the active mismatch batch (next key `d2|train|582|20783f4a-694c-401e-9493-4b71f3a53426`), with provenance-labelled records, `nepali-first` ordering, and offline Markdown review packets whose filled decisions import through the same append-only, chain-validated workflow — generating a packet saves nothing, and AI/heuristic suggestions are never converted into human approvals.
-* **Automated Validation Mode (`scripts/build_automated_dataset.py`)**: By explicit owner decision (2026-12-14), a separate deterministic validator screens the full source — SFT structure, encoding/corruption markers, B1 language-pair and system-instruction consistency, certain assistant language, B1 quality flags, no `<think>` blocks, no translation tasks, within-context length, exact-duplicate free — producing **69,167 train / 2,855 validation** records (train tokens 79.8% Nepali Devanagari / 18.9% English / 1.1% mixed / 0.2% Romanized) under `automated_validation_v1` provenance. The human builder (`scripts/build_final_dataset.py`, latest human `include` events only) is unchanged; the two modes are never mixed. Deterministic passing does not prove factual correctness or natural Nepali phrasing.
-* **Supervised Fine-Tuning (`scripts/train_sft.py`)**:
-  * Formats multi-turn `system`/`user`/`assistant` conversations with `<|endoftext|>` termination and optional padding-aware attention masks.
-  * Masks prompt/system/user tokens with `-100` so cross-entropy loss applies strictly to assistant tokens with single causal next-token shifting in `SFTBatchAdapter`.
-  * Supports cosine decay + warmup, gradient accumulation, AMP mixed precision, atomic checkpointing, strict resume state validation (`--resume-from-checkpoint` / `--auto-resume`), and weight-only initialization (`--init-checkpoint`, starting fresh optimizer/scheduler state).
-* **Evaluation (`scripts/compare_checkpoints.py`)**: Evaluates arbitrarily named checkpoints (`--checkpoint LABEL=PATH` or `--checkpoints ... --labels ...`) on identical validation batches and fixed prompts (`data/evaluation/stage_b2_prompts.json`), reporting overall and per-language assistant loss/perplexity, UTF-8 completeness, EOS stopping, repetition, and prompt echo.
-* **Inference (`scripts/inference.py`)**: Interactive CLI using SFT turn serialization (`format_chat_prompt`), optional `--system-prompt`, context-window trimming, and UTF-8 boundary-safe token decoding.
-* **Kaggle Deployment Workflow (`kaggle_upload/`)**: Synchronized runtime bundle matching root SHA-256 hashes, including the automated v2 dataset payload copied under `data/experiments/final_dataset_automated_v2/` (11/11 files hash-verified locally; Kaggle cloud upload remains a manual owner step). `kaggle_sft_train.ipynb` now targets that automated dataset, requires `AUTOMATED_READY` status plus count/hash/threshold guards, and is configured to continue from the verified 100K checkpoint weights for 200,000 additional steps (300K cumulative) under an 11-hour session-budget wrapper with periodic checkpoints and cross-session resume — still gated by `RUN_PILOT = False` until a separate launch commit. `kaggle_sft_100k_train.ipynb` preserves the upstream PR #14 100K-step Kaggle training notebook reference.
-
-### Reproducible Commands
-
-```bash
-# Continue bilingual SFT from the verified 100K weights on the automated
-# v2 dataset: 200,000 additional updates (= 300K cumulative). Fresh
-# optimizer/scheduler (weights-only init); run via the guarded Kaggle
-# notebook, which enforces AUTOMATED_READY + hash/threshold guards and
-# an 11-hour session budget with periodic checkpoints.
-python scripts/train_sft.py \
-  --train-path data/experiments/final_dataset_automated_v2/train.jsonl \
-  --val-path data/experiments/final_dataset_automated_v2/validation.jsonl \
-  --init-checkpoint checkpoints/gpt2_bilingual_sft_100k.pt \
-  --max-steps 200000 --num-epochs 10000 \
-  --batch-size 1 --grad-accum-steps 1 \
-  --eval-freq 5000 --eval-iter 20 --periodic-checkpoint-steps 5000 \
-  --checkpoint-path checkpoints/gpt2_bilingual_sft_continue_latest.pt \
-  --best-checkpoint-path checkpoints/gpt2_sft_pilot_best.pt
-
-# Compare arbitrarily named checkpoints on a common validation subset
-python scripts/compare_checkpoints.py \
-  --checkpoint pretrained=kaggle_upload/checkpoints/gpt2_wikitext_1M.pt \
-  --checkpoint sft_10k=checkpoints/gpt2_bilingual_sft_10k.pt \
-  --checkpoint sft_100k=checkpoints/gpt2_bilingual_sft_100k.pt \
-  --validation-path data/bilingual_sft/validation.jsonl \
-  --eval-batches 20 --results-dir results/comparison_smoke
-
-# Interactive bilingual chat inference
-python scripts/inference.py --checkpoint checkpoints/gpt2_bilingual_sft_100k.pt --system-prompt "नेपालीमा उत्तर दिनुहोस्।"
-```
-
-### Current Limitations & Training Readiness Status
-
-* **Dataset Status — NOT READY (human mode)**: The packaged `data/experiments/final_training_readiness/approved_build/` snapshot (2026-12-07) contains **9 approved training records** and **0 approved validation records**; the live D3.1 session has since grown to 31 events with **13 latest human train includes / 0 validation** (packaged overlay rebuild pending at the ~500-decision checkpoint), and 121,874 source records remained unreviewed/needs-review in that packaged manifest. A systematic 200-record screening packet (`results/final_training_readiness/screening_sample_200.jsonl`) has been reviewed to document quality issues, without converting non-human screening assessments into human approvals. By explicit owner decision on 2026-12-14, a separate **automated-validation mode** (`scripts/build_automated_dataset.py`, provenance `automated_validation_v1` — never labelled human) produced a rule-screened pool of 69,167 train / 2,855 validation records in `data/experiments/final_dataset_automated/`; deterministic passing does not prove semantic quality. See `docs/bilingual_dataset_readiness.md` §7 and `docs/training_preflight.md`.
-* **Kaggle Execution**: Bundle integrity and notebook guard checks pass locally (including a local simulation against the real bundle payload), and the notebook’s setup/guard cells have now run successfully on Kaggle (dataset counts, hashes, and checkpoint verified; pilot gate held). Training itself has **not** been launched; cloud upload of the bundle dataset and the `RUN_PILOT` flip remain explicit owner steps.
-* **Final Training Guard**: Human-mode training must remain paused (`RUN_PILOT = False`) until non-empty, leak-free, human-approved training and validation builds are generated. The automated notebook requires `AUTOMATED_READY` status, ≥2,000/≥250 records, and full SHA-256 manifest verification, and its flip must be a separate launch commit naming the build hash. A 200K-step phase cannot fit one ~12-hour session — the notebook’s 11-hour budget stops cleanly and resumes cross-session from periodic checkpoints with identical settings.
-
-### Original GPT-2 Experiment
-
-```text
-Model:              GPT-2 124M
-Parameters:         163M
-Dataset:            WikiText-103
-Training:           Continued pretraining
-Optimization Steps: 10,000
-Validation PPL:     25.05 → 16.19
-PPL Improvement:    35.38%
-```
-
-The original experiment above is the 10K-step baseline. The verified Kaggle
-continuation reached 100K total steps. Compared with the 50K checkpoint
-available from Kaggle Datasets, the 100K checkpoint reduced validation loss
-from `2.7123` to `2.6695` and
-perplexity from `15.0640` to `14.4332`.
-
-The project demonstrates the progression from implementing Transformer components manually to loading a real pretrained GPT-2 model and adapting it to a new corpus.
-
+ 
+## 📌 Project Status
+ 
+### ✅ Verified Milestones
+ 
+| Milestone | Status |
+|---|:---:|
+| GPT-2 124M architecture implemented and tested | ✅ |
+| OpenAI GPT-2 weights loaded into the custom model | ✅ |
+| WikiText-103 continued pretraining (10K steps) | ✅ |
+| Kaggle continuation (20K and 100K total steps) | ✅ |
+| Text generation with temperature and top-k | ✅ |
+| SMS spam classification fine-tuning | ✅ |
+| Instruction fine-tuning | ✅ |
+| Automated Ollama evaluation | ✅ |
+| Bilingual SFT pipeline implemented and tested | ✅ |
+| Checkpoint comparison tool and UTF-8 inference pipeline | ✅ |
+| Automated-validation dataset builder | ✅ |
+| Synchronized Kaggle deployment bundle | ✅ |
+| Human-review dataset (31 events so far) | 🔄 In progress |
+| Bilingual SFT pilot (100K → 300K steps) | ⏳ Awaiting launch |
+ 
+### 📊 Summary of the Original Experiment
+ 
+| Metric | Value |
+|---|---|
+| Model | GPT-2 124M |
+| Parameters | 163M |
+| Dataset | WikiText-103 |
+| Training type | Continued pretraining |
+| Baseline steps | 10,000 |
+| Validation perplexity | 25.05 → 16.19 |
+| Improvement | **35.38%** |
+ 
+The project traces a full journey: from implementing Transformer components by hand, to loading a real pretrained GPT-2, adapting it to a new corpus, and extending it to a bilingual chat model.
+ 
 ---
-
-# 👨‍💻 Author
-
-Built by **Arjun Bhattarai** as a deep learning systems project focused on understanding the internal mechanics of modern Large Language Models.
-
-Rather than relying exclusively on high-level LLM APIs, this project explores the underlying components directly:
-
-**attention → Transformer blocks → GPT architecture → pretrained weight loading → continued pretraining → fine-tuning → instruction tuning → evaluation.**
-
+ 
+## 👨‍💻 Author
+ 
+Built by **Arjun Bhattarai** as a deep learning systems project focused on understanding the internal mechanics of modern LLMs.
+ 
+**Attention → Transformer blocks → GPT architecture → Pretrained weight loading → Continued pretraining → Fine-tuning → Instruction tuning → Evaluation**
+ 
 ---
-
-# 🔗 Next Project
-
-**RAG From Scratch**
-
-Extending this LLM foundation into a retrieval-augmented generation system covering retrieval, reranking, query transformation, advanced indexing, CRAG, Self-RAG, long-context processing, and local LLM inference.
-
-Repository:
-
-**[RAG-with-LangChain](https://github.com/Arjun-Bhattarai/RAG-with-LangChain)**
-
-
-````
+ 
+## 🔗 Next Project
+ 
+### 📚 RAG From Scratch
+ 
+Extends this LLM foundation into a retrieval-augmented generation system covering retrieval, reranking, query transformation, advanced indexing, CRAG, Self-RAG, long-context processing, and local LLM inference.
+ 
+👉 **[RAG-with-LangChain](https://github.com/Arjun-Bhattarai/RAG-with-LangChain)**
+ 
+---
+ 
+<div align="center">
+ 
+⭐ **If you find this project useful, consider giving it a star!** ⭐
+ 
+</div>
+ 

@@ -1,35 +1,43 @@
 # GPT-2 Nepali-English SFT Kaggle bundle
 
 This bundle contains the GPT-2 SFT code, tokenizer cache, original source
-splits, the 10K SFT initialization checkpoint, and a separate approved-data
-build under `data/experiments/final_training_readiness/`.
+splits, the automated-validation dataset build under
+`data/experiments/final_dataset_automated_v2/`, and the earlier human-review
+snapshot under `data/experiments/final_training_readiness/`. No `.pt`
+checkpoints are bundled (by design): upload checkpoint files such as
+`gpt2_bilingual_sft_100k.pt` and `gpt2_bilingual_sft_step_*.pt` to Kaggle as
+separate datasets outside this bundle; the notebook searches `/kaggle/input`
+for them.
 
 ## Current readiness
 
-The current approved training file contains 9 records. The approved validation
-file is empty, and 121,874 source records remain unresolved or unreviewed (with a
-200-record stratified screening packet completed under
-`results/final_training_readiness/screening_sample_200.jsonl`, kept separate from
-human approvals). The bundle is therefore **not ready for training**. The
-notebook keeps `RUN_PILOT = False` and refuses to launch without non-empty
-approved training and validation files.
+The notebook now targets the **automated-validation** build
+(`final_dataset_automated_v2`): 69,167 train / 2,855 validation records,
+status `AUTOMATED_READY`, provenance `automated_validation_v1` (never
+labelled human; deterministic passing does not prove semantic quality).
+The separate human-mode snapshot in this bundle (9 train / 0 validation,
+2026-12-07) is **not** training-ready. The notebook keeps
+`RUN_PILOT = False` and refuses to launch unless the automated readiness,
+count, provenance, and SHA-256 manifest guards all pass.
 
 ## Kaggle input and outputs
 
 Attach this bundle as a Kaggle dataset. The notebook expects it at
 `/kaggle/input/datasets/arjunbhattarai123/gpt2-124m-bilingual-sft/kaggle_upload`.
 Mounted inputs are read-only; checkpoints, metrics, and other outputs belong
-under `/kaggle/working/final_training_readiness`.
+under `/kaggle/working/final_dataset_automated_v2`.
 
-The notebook is `kaggle_sft_train.ipynb`. It uses the approved data files:
+The notebook is `kaggle_sft_train.ipynb`. It uses the automated data files:
 
 ```text
-data/experiments/final_training_readiness/approved_build/train.jsonl
-data/experiments/final_training_readiness/approved_build/validation.jsonl
+data/experiments/final_dataset_automated_v2/train.jsonl
+data/experiments/final_dataset_automated_v2/validation.jsonl
 ```
 
-The latter is intentionally empty until validation records receive explicit
-approval. Do not copy original validation records into training.
+Validation records are isolated and never copied into training. The final
+notebook cell leaves exactly one checkpoint output,
+`gpt2_bilingual_sft_step_<cumulative>.pt`; upload that single file to Kaggle
+as its own dataset (outside this bundle) for the next session.
 
 ## Pilot command (only after approval)
 
@@ -38,21 +46,26 @@ files have been rebuilt and synchronized, the guarded command is equivalent to:
 
 ```text
 python scripts/train_sft.py \
-  --train-path data/experiments/final_training_readiness/approved_build/train.jsonl \
-  --val-path data/experiments/final_training_readiness/approved_build/validation.jsonl \
-  --init-checkpoint checkpoints/gpt2_bilingual_sft_10k.pt \
-  --max-steps 300 \
+  --train-path data/experiments/final_dataset_automated_v2/train.jsonl \
+  --val-path data/experiments/final_dataset_automated_v2/validation.jsonl \
+  --init-checkpoint <separate-dataset>/gpt2_bilingual_sft_100k.pt \
+  --max-steps 200000 \
   --num-epochs 10000 \
-  --checkpoint-path /kaggle/working/final_training_readiness/gpt2_bilingual_sft_pilot_latest.pt \
-  --best-checkpoint-path /kaggle/working/final_training_readiness/gpt2_bilingual_sft_pilot_best.pt \
-  --metrics-path /kaggle/working/final_training_readiness/sft_training_metrics.csv
+  --batch-size 1 --grad-accum-steps 1 \
+  --eval-freq 5000 --eval-iter 20 --periodic-checkpoint-steps 5000 \
+  --checkpoint-path /kaggle/working/final_dataset_automated_v2/gpt2_bilingual_sft_continue_latest.pt \
+  --best-checkpoint-path /kaggle/working/final_dataset_automated_v2/gpt2_bilingual_sft_continue_best.pt \
+  --metrics-path /kaggle/working/final_dataset_automated_v2/sft_training_metrics.csv
 ```
 
 `--init-checkpoint` loads model weights only and starts fresh optimizer,
-scheduler, scaler, and update state. Do not add `--auto-resume` or
-`--resume-checkpoint`; the training code refuses unsafe resume states and does
-not silently fall back to a fresh run. `--max-steps` counts successful
-optimizer updates.
+scheduler, scaler, and update state (the 100K checkpoint predates current
+resume metadata, so true resume from it is rejected by design). This phase
+runs 200,000 additional updates (300K cumulative including the prior 100K)
+under an 11-hour session budget with periodic checkpoints; a later session
+resumes the phase checkpoint with `--resume-checkpoint` and the *same*
+`--max-steps`, dataset, and batch settings, which the trainer validates
+strictly. Never change those settings between resume sessions.
 
 Kaggle supplies CUDA-enabled PyTorch. Do not replace it using this bundle's
 requirements. Install only missing non-PyTorch dependencies, such as
@@ -72,10 +85,14 @@ requirements. Install only missing non-PyTorch dependencies, such as
   checkpoint comparison script.
 - `src/llm/`: model, tokenizer, SFT serialization, training, decoding, and
   inference modules.
-- `data/experiments/final_training_readiness/`: derived train/validation
-  files, manifest, provenance, decision history, and curation reports.
+- `data/experiments/final_training_readiness/`: human-mode snapshot (derived
+  train/validation files, manifest, provenance, decision history, curation
+  reports); not the notebook's current data path.
+- `data/experiments/final_dataset_automated_v2/`: automated-validation build
+  used by the notebook (train/validation JSONL, manifests, reports).
 - `tokenizer_cache/`: cached GPT-2 tokenizer assets.
-- `checkpoints/`: existing pretrained, 10K SFT, and 100K SFT checkpoints.
+- No `checkpoints/` folder is bundled: upload `.pt` files as separate Kaggle
+  datasets outside this bundle (the notebook searches `/kaggle/input`).
 
 Focused regression tests are under `tests/`. Run from this directory with:
 
@@ -83,5 +100,6 @@ Focused regression tests are under `tests/`. Run from this directory with:
 python -m pytest -q -p no:cacheprovider tests
 ```
 
-The notebook and tests have not been run on Kaggle. Local checks do not verify
-Kaggle runtime, GPU availability, or cloud storage behavior.
+The notebook setup/guard cells have been run on Kaggle successfully (pilot
+gate held, no training launched). Local checks do not verify Kaggle runtime,
+GPU availability, or cloud storage behavior for a full training run.

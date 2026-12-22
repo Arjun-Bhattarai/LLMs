@@ -12,7 +12,7 @@ from llm.training.sft_trainer import format_chat_prompt
 CHECKPOINT_PATH = Path(
     os.environ.get(
         "CHECKPOINT_PATH",
-        "checkpoints/gpt2_bilingual_sft_step_500k.pt",
+        "checkpoints/gpt2_bilingual_sft_step_750k.pt",
     )
 )
 MAX_NEW_TOKENS = 128

@@ -41,9 +41,9 @@ from llm.training.sft_trainer import format_chat_prompt, load_sft_jsonl
 DEFAULT_CHECKPOINTS = (
     Path("checkpoints/gpt2_wikitext_1M.pt"),
     Path("checkpoints/gpt2_bilingual_sft_10k.pt"),
-    Path("checkpoints/gpt2_bilingual_sft_step_500k.pt"),
+    Path("checkpoints/gpt2_bilingual_sft_step_750k.pt"),
 )
-CHECKPOINT_LABELS = ("pretrained", "sft_10k", "sft_500k")
+CHECKPOINT_LABELS = ("pretrained", "sft_10k", "sft_750k")
 VALIDATION_PATH = Path("data/bilingual_sft/validation.jsonl")
 PROMPTS_PATH = Path("data/evaluation/stage_b2_prompts.json")
 RESULTS_DIR = Path("results/stage_c_full_evaluation")

@@ -176,7 +176,7 @@ def test_comparison_defaults_to_three_checkpoints_and_full_validation():
     args, selected = compare_checkpoints.parse_args([])
 
     assert args.eval_batches == 0
-    assert [label for label, _ in selected] == ["pretrained", "sft_10k", "sft_750k"]
+    assert [label for label, _ in selected] == ["pretrained", "sft_750k", "sft_1M"]
     assert all(path.is_absolute() is False for _, path in selected)
 
 
@@ -343,11 +343,11 @@ def test_comparison_writes_three_checkpoint_partial_reports_without_overwriting(
     generations = json.loads(
         (results_dir / "generations.json").read_text(encoding="utf-8")
     )
-    assert set(metrics["checkpoints"]) == {"pretrained", "sft_10k", "sft_750k"}
+    assert set(metrics["checkpoints"]) == {"pretrained", "sft_750k", "sft_1M"}
     assert metrics["evaluation_status"]["scope"] == "partial"
     assert metrics["evaluation_status"]["same_validation_subset_for_all_checkpoints"] is True
     assert len({item["supervised_tokens"] for item in metrics["checkpoints"].values()}) == 1
-    assert set(metrics["checkpoint_identities"]) == {"pretrained", "sft_10k", "sft_750k"}
+    assert set(metrics["checkpoint_identities"]) == {"pretrained", "sft_750k", "sft_1M"}
     assert generations["evaluation_status"]["scope"] == "partial"
     assert len(generations["responses"]["pretrained"]) == 1
     assert "evaluation_criteria" not in generations["responses"]["pretrained"][0]

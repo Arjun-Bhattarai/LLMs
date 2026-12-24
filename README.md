@@ -380,31 +380,42 @@ Quality audits found **translation noise, `<think>` monologues, system-prompt mi
 | 79.8% | 18.9% | 1.1% | 0.2% |
  
 > ⚠️ Passing deterministic checks does **not** prove factual correctness or natural Nepali phrasing.
- 
+
 **Human-review workflow improvements:** decision-provenance labels · Nepali-first batch ordering · offline review packets with validated, append-only import · AI or heuristic suggestions are never converted into human approvals.
- 
+
+### 🏁 Training Journey to 1M Steps
+
+| Phase | Starting weights | Dataset | Steps added | Cumulative |
+|---|---|---|---:|---:|
+| 1 | Pretrained GPT-2 weights | Automated v2 (Nepali-heavy) | 100,000 | 100,000 |
+| 2 | 100K checkpoint (weights-only) | Automated v2 | 200,000 | 300,000 |
+| 3 | 300K checkpoint (weights-only) | Automated v2 | 200,000 | 500,000 |
+| 4 | 500K checkpoint (weights-only) | Automated v2 | 250,000 | 750,000 |
+| 5 — English recovery | 750K checkpoint (weights-only, LR 5e-6) | **Balanced v1** (48.3% Nepali / 48.3% English tokens) | 250,000 | **1,000,000** |
+
+Each phase starts with fresh optimizer/scheduler state: true resume cannot extend a phase scheduler total (the trainer rejects changed total steps by design), so phases chain by weights-only initialization. The notebook enforces an 11-hour session budget with periodic checkpoints every 5,000 steps, clean timed stop, and cross-session resume with identical settings. At the measured ~6.8 steps/sec, a 250K phase takes about 10.3 hours.
+
+### 📊 Final Comparison: 750K vs 1M Balanced (200 validation sequences)
+
+| Metric | 750K | 1M balanced | Change |
+|---|---:|---:|---:|
+| **Overall loss** | 1.8326 | **1.7437** | ✅ −4.85% |
+| **Nepali loss** | 0.5488 | 0.5629 | ⚠️ +2.57% (small) |
+| **English loss** | 4.6666 | **4.3523** | ✅ −6.74% (first English improvement) |
+| Complete replies | 4/17 | **11/17** | ✅ much better |
+| EOS stopping | 1/17 | 2/17 | ✅ slightly better |
+
+**The 1M checkpoint (`gpt2_bilingual_sft_step_1M.pt`) is the final model.** English improved for the first time under the balanced phase, overall loss improved on 10× more evaluation data, and the small Nepali cost remains far better than the 100K starting point (0.687). Further training on the same mix is not planned: gains are diminishing, and a 124M model remains limited on factual accuracy and repetition regardless of steps. Checkpoints are kept locally and on Kaggle (never committed to GitHub).
+
 ### 🚦 Current Readiness
- 
+
 | Area | Status |
 |---|---|
-| 👤 **Human-mode dataset** | 🔴 Not ready. Only a handful of approved records so far and no validation set yet. |
-| 🤖 **Automated dataset** | 🟢 Built, with 11 of 11 files hash-verified locally |
-| ☁️ **Kaggle setup** | 🟢 Setup and guard cells ran successfully (counts, hashes, and checkpoint verified) |
-| 🏃 **Pilot training** | 🟡 Not launched. Gated behind a manual flag until a separate launch commit. |
-| 🔐 **Upload to Kaggle** | 🟡 Manual owner step pending |
- 
-### 🎯 Planned Pilot
- 
-| Setting | Value |
-|---|---|
-| Starting point | Verified 100K bilingual SFT checkpoint weights |
-| Additional steps | 200,000 (300K cumulative) |
-| Optimizer state | Fresh optimizer and scheduler (weights-only init) |
-| Session budget | 11 hours, with clean stop and cross-session resume |
-| Checkpointing | Periodic, every 5,000 steps |
-| Guards | Automated-ready status · minimum 2,000 train and 250 validation records · full SHA-256 manifest verification |
- 
-> ℹ️ A 200K-step phase cannot fit in one ~12-hour Kaggle session, so the notebook stops cleanly at its time budget and resumes from periodic checkpoints with identical settings.
+| 👤 **Human-mode dataset** | 🔴 Not ready for training. 13 train / 0 validation human approvals so far. |
+| 🤖 **Automated + balanced datasets** | 🟢 Built and hash-verified (automated v2 and balanced v1) |
+| ☁️ **Kaggle training** | 🟢 Completed through 1M cumulative steps in guarded phases (bundle + separately uploaded checkpoints) |
+| 🏆 **Final model** | 🟢 **1M balanced checkpoint** selected over 750K by full comparison |
+| 🔐 **Checkpoints** | Kept locally and on Kaggle as separate datasets; never in GitHub |
  
 ---
  

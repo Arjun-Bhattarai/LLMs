@@ -1,105 +1,78 @@
-# GPT-2 Nepali-English SFT Kaggle bundle
+# GPT-2: Nepali-English Bilingual Fine-Tuning
 
-This bundle contains the GPT-2 SFT code, tokenizer cache, original source
-splits, the automated-validation dataset build under
-`data/experiments/final_dataset_automated_v2/`, and the earlier human-review
-snapshot under `data/experiments/final_training_readiness/`. No `.pt`
-checkpoints are bundled (by design): upload checkpoint files such as
-`gpt2_bilingual_sft_100k.pt` and `gpt2_bilingual_sft_step_*.pt` to Kaggle as
-separate datasets outside this bundle; the notebook searches `/kaggle/input`
-for them.
+\<p align="center">   \*\*Building a bilingual language model that understands and generates Nepali and English.\*\* \</p>
 
-## Current readiness
+\<p align="center">   \<img src="[https://img.shields.io/badge/Model-GPT--2%20124M-blueviolet?style=for-the-badge](https://img.shields.io/badge/Model-GPT--2%20124M-blueviolet?style=for-the-badge)" />   \<img src="[https://img.shields.io/badge/Training-Bilingual%20SFT-blue?style=for-the-badge](https://img.shields.io/badge/Training-Bilingual%20SFT-blue?style=for-the-badge)" />   \<img src="[https://img.shields.io/badge/Languages-Nepali%20%7C%20English-green?style=for-the-badge](https://img.shields.io/badge/Languages-Nepali%20%7C%20English-green?style=for-the-badge)" /> \</p>
 
-The notebook now targets the **automated-validation** build
-(`final_dataset_automated_v2`): 69,167 train / 2,855 validation records,
-status `AUTOMATED_READY`, provenance `automated_validation_v1` (never
-labelled human; deterministic passing does not prove semantic quality).
-The separate human-mode snapshot in this bundle (9 train / 0 validation,
-2026-12-07) is **not** training-ready. The notebook keeps
-`RUN_PILOT = False` and refuses to launch unless the automated readiness,
-count, provenance, and SHA-256 manifest guards all pass.
+## About the Project
 
-## Kaggle input and outputs
+This project focuses on adapting the pretrained GPT-2 (124M) model to generate text in both Nepali and English using Supervised Fine-Tuning (SFT).
 
-Attach this bundle as a Kaggle dataset. The notebook expects it at
-`/kaggle/input/datasets/arjunbhattarai123/gpt2-124m-bilingual-sft/kaggle_upload`.
-Mounted inputs are read-only; checkpoints, metrics, and other outputs belong
-under `/kaggle/working/final_dataset_automated_v2`.
+The goal is to explore bilingual language-model training, improve Nepali text generation in Devanagari script, and understand how dataset quality and fine-tuning influence language-model performance.
 
-The notebook is `kaggle_sft_train.ipynb`. It uses the automated data files:
+Rather than relying on hosted LLM APIs, this project involves working directly with model weights, training data, checkpoints, and evaluation.
 
-```text
-data/experiments/final_dataset_automated_v2/train.jsonl
-data/experiments/final_dataset_automated_v2/validation.jsonl
-```
+## Current Progress
 
-Validation records are isolated and never copied into training. The final
-notebook cell leaves exactly one checkpoint output,
-`gpt2_bilingual_sft_step_<cumulative>.pt`; upload that single file to Kaggle
-as its own dataset (outside this bundle) for the next session.
+| Milestone                            | Status            |
+| ------------------------------------ | ----------------- |
+| GPT-2 pretrained model               | Completed         |
+| Initial bilingual SFT (100K updates) | Completed         |
+| Automated dataset preparation        | Completed         |
+| Dataset integrity validation         | Passed            |
+| Next 200K training phase             | Awaiting approval |
+| 300K cumulative training updates     | Planned           |
+| Final bilingual evaluation           | Pending           |
 
-## Pilot command (only after approval)
+## Dataset
 
-The notebook is set to `RUN_PILOT = False`. After approved train and validation
-files have been rebuilt and synchronized, the guarded command is equivalent to:
+The current training phase uses the `final_dataset_automated_v2` dataset.
 
-```text
-python scripts/train_sft.py \
-  --train-path data/experiments/final_dataset_automated_v2/train.jsonl \
-  --val-path data/experiments/final_dataset_automated_v2/validation.jsonl \
-  --init-checkpoint <separate-dataset>/gpt2_bilingual_sft_100k.pt \
-  --max-steps 200000 \
-  --num-epochs 10000 \
-  --batch-size 1 --grad-accum-steps 1 \
-  --eval-freq 5000 --eval-iter 20 --periodic-checkpoint-steps 5000 \
-  --checkpoint-path /kaggle/working/final_dataset_automated_v2/gpt2_bilingual_sft_continue_latest.pt \
-  --best-checkpoint-path /kaggle/working/final_dataset_automated_v2/gpt2_bilingual_sft_continue_best.pt \
-  --metrics-path /kaggle/working/final_dataset_automated_v2/sft_training_metrics.csv
-```
+| Split      |    Records |
+| ---------- | ---------: |
+| Training   |     69,167 |
+| Validation |      2,855 |
+| **Total**  | **72,022** |
 
-`--init-checkpoint` loads model weights only and starts fresh optimizer,
-scheduler, scaler, and update state (the 100K checkpoint predates current
-resume metadata, so true resume from it is rejected by design). This phase
-runs 200,000 additional updates (300K cumulative including the prior 100K)
-under an 11-hour session budget with periodic checkpoints; a later session
-resumes the phase checkpoint with `--resume-checkpoint` and the *same*
-`--max-steps`, dataset, and batch settings, which the trainer validates
-strictly. Never change those settings between resume sessions.
+- **Readiness:** `AUTOMATED_READY`
+- **Provenance:** `automated_validation_v1`
+- Training and validation data are strictly separated.
+- SHA-256 manifests are used to verify dataset integrity.
 
-Kaggle supplies CUDA-enabled PyTorch. Do not replace it using this bundle's
-requirements. Install only missing non-PyTorch dependencies, such as
-`tiktoken==0.12.0`.
+*Note: Automated validation confirms structural and deterministic checks, not human-reviewed linguistic or semantic quality.*
 
-## Contents and checks
+## Next Training Phase
 
-- `scripts/train_sft.py`: SFT training CLI with checkpoint-resume safeguards.
-- `scripts/inference.py`: interactive inference CLI with optional system prompt.
-- `scripts/compare_checkpoints.py`: checkpoint comparison CLI supporting arbitrary
-  checkpoint counts and labels (`--checkpoint LABEL=PATH` or `--checkpoints ...
-  --labels ...`); requires a non-empty validation split and is not run by the
-  training notebook.
-- `scripts/audit_bilingual_sft.py` and `scripts/dataset_review_d2.py`:
-  dataset audit and approved-only dataset preparation.
-- `data/evaluation/stage_b2_prompts.json`: fixed prompts for the optional
-  checkpoint comparison script.
-- `src/llm/`: model, tokenizer, SFT serialization, training, decoding, and
-  inference modules.
-- `data/experiments/final_training_readiness/`: human-mode snapshot (derived
-  train/validation files, manifest, provenance, decision history, curation
-  reports); not the notebook's current data path.
-- `data/experiments/final_dataset_automated_v2/`: automated-validation build
-  used by the notebook (train/validation JSONL, manifests, reports).
-- `tokenizer_cache/`: cached GPT-2 tokenizer assets.
-- No `checkpoints/` folder is bundled: upload `.pt` files as separate Kaggle
-  datasets outside this bundle (the notebook searches `/kaggle/input`).
+The next phase continues from the existing 100K bilingual SFT checkpoint.
 
-Focused regression tests are under `tests/`. Run from this directory with:
+- Additional training: **200,000 updates**
+- Cumulative training: **300,000 updates**
+- Platform: Kaggle GPU
+- Regular validation and checkpoint saving.
+- Approximately 11-hour session budget.
 
-```text
-python -m pytest -q -p no:cacheprovider tests
-```
+The next training run has not started. The Kaggle notebook currently keeps its training gate disabled until the dataset and training requirements receive approval.
 
-The notebook setup/guard cells have been run on Kaggle successfully (pilot
-gate held, no training launched). Local checks do not verify Kaggle runtime,
-GPU availability, or cloud storage behavior for a full training run.
+## Evaluation Goals
+
+The project aims to evaluate:
+
+- Nepali text generation and Devanagari consistency.
+- English text generation.
+- Response relevance and coherence.
+- Improvements across successive checkpoints.
+- Whether fine-tuning improves one language without degrading the other.
+
+## Future Direction
+
+The long-term goal is to improve bilingual generation through better training data, iterative fine-tuning, and systematic evaluation.
+
+**The focus is not just training GPT-2 for more steps, but understanding how to make a small language model work better across two languages.**
+
+---
+
+\<p align="center">
+&#x20; \<strong>GPT-2 · Nepali · English · Bilingual SFT\</strong>
+&#x20; \<br />
+&#x20; \<sub>An ongoing language-model experimentation project.\</sub>
+\</p>

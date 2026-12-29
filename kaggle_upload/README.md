@@ -1,8 +1,15 @@
 # GPT-2: Nepali-English Bilingual Fine-Tuning
 
-\<p align="center">   \*\*Building a bilingual language model that understands and generates Nepali and English.\*\* \</p>
+<p align="center">
+  <strong>Teaching GPT-2 to understand and generate Nepali and English.</strong>
+</p>
 
-\<p align="center">   \<img src="[https://img.shields.io/badge/Model-GPT--2%20124M-blueviolet?style=for-the-badge](https://img.shields.io/badge/Model-GPT--2%20124M-blueviolet?style=for-the-badge)" />   \<img src="[https://img.shields.io/badge/Training-Bilingual%20SFT-blue?style=for-the-badge](https://img.shields.io/badge/Training-Bilingual%20SFT-blue?style=for-the-badge)" />   \<img src="[https://img.shields.io/badge/Languages-Nepali%20%7C%20English-green?style=for-the-badge](https://img.shields.io/badge/Languages-Nepali%20%7C%20English-green?style=for-the-badge)" /> \</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Model-GPT--2%20124M-blueviolet?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Task-Bilingual%20SFT-blue?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Languages-Nepali%20%7C%20English-green?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Training-Kaggle%20GPU-orange?style=for-the-badge" />
+</p>
 
 ## About the Project
 

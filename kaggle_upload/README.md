@@ -78,8 +78,8 @@ The long-term goal is to improve bilingual generation through better training da
 
 ---
 
-\<p align="center">
-&#x20; \<strong>GPT-2 · Nepali · English · Bilingual SFT\</strong>
-&#x20; \<br />
-&#x20; \<sub>An ongoing language-model experimentation project.\</sub>
-\</p>
+<p align="center">
+&#x20; <strong>GPT-2 · Nepali · English · Bilingual SFT\</strong>
+&#x20; <br />
+&#x20; <sub>An ongoing language-model experimentation project.\</sub>
+</p>

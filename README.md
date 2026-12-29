@@ -25,7 +25,9 @@ This project is an end-to-end implementation of a **GPT-style decoder-only Large
 The custom GPT-2-compatible architecture loads the official **OpenAI GPT-2 124M** weights and is then adapted with **continued pretraining on WikiText-103**, reaching **100,000 optimization steps**. On top of that foundation sit classification fine-tuning, instruction fine-tuning, and an active **Nepali-English bilingual chat SFT** track.
  
 > 🎓 **Note:** This is an educational and experimental project. It aims to make the full LLM pipeline understandable and reproducible, not to compete with production-scale foundation models.
- 
+
+> ⚠️ **Current bilingual SFT status (2026-12-29):** The 1M checkpoint is an **experimental artifact, not a final or production-ready model**. The latest 750K-vs-1M comparison used **200/2,855 validation sequences (`scope: partial`)** and non-semantic heuristics; generated outputs still fail basic factual, language-adherence, instruction-format, and EOS/turn-boundary checks. The active Kaggle continuation remains launch-disabled (`RUN_PILOT = False`) pending the fixes listed in [Bilingual SFT Track](#-nepali-english-bilingual-sft-track).
+
 ---
  
 ## 📚 Table of Contents
@@ -393,9 +395,9 @@ Quality audits found **translation noise, `<think>` monologues, system-prompt mi
 | 4 | 500K checkpoint (weights-only) | Automated v2 | 250,000 | 750,000 |
 | 5 — English recovery | 750K checkpoint (weights-only, LR 5e-6) | **Balanced v1** (48.3% Nepali / 48.3% English tokens) | 250,000 | **1,000,000** |
 
-Each phase starts with fresh optimizer/scheduler state: true resume cannot extend a phase scheduler total (the trainer rejects changed total steps by design), so phases chain by weights-only initialization. The notebook enforces an 11-hour session budget with periodic checkpoints every 5,000 steps, clean timed stop, and cross-session resume with identical settings. At the measured ~6.8 steps/sec, a 250K phase takes about 10.3 hours.
+Each phase starts with fresh optimizer/scheduler state: true resume cannot extend a phase scheduler total (the trainer rejects changed total steps by design), so phases chain by weights-only initialization. The notebook enforces an 11-hour session budget with periodic checkpoints every 5,000 steps and cross-session resume with identical settings. Its SIGINT timed stop currently does **not** trigger an atomic save in `sft_trainer.py`, so up to 5,000 updates can be lost. At the measured ~6.8 steps/sec, a 250K phase needs about 10.3 hours of compute before validation/save overhead.
 
-### 📊 Final Comparison: 750K vs 1M Balanced (200 validation sequences)
+### 📊 Partial Comparison: 750K vs 1M Balanced (200 / 2,855 validation sequences)
 
 | Metric | 750K | 1M balanced | Change |
 |---|---:|---:|---:|
@@ -405,18 +407,25 @@ Each phase starts with fresh optimizer/scheduler state: true resume cannot exten
 | Complete replies | 4/17 | **11/17** | ✅ much better |
 | EOS stopping | 1/17 | 2/17 | ✅ slightly better |
 
-**The 1M checkpoint (`gpt2_bilingual_sft_step_1M.pt`) is the final model.** English improved for the first time under the balanced phase, overall loss improved on 10× more evaluation data, and the small Nepali cost remains far better than the 100K starting point (0.687). Further training on the same mix is not planned: gains are diminishing, and a 124M model remains limited on factual accuracy and repetition regardless of steps. Checkpoints are kept locally and on Kaggle (never committed to GitHub).
+**This is a partial comparison, not a full-validation result or model-selection proof.** `results/cmp_750_1M_full200/evaluation_config.json` reports `scope: partial`, 200/2,855 sequences, and 61,932 supervised tokens. On that slice, 1M improves overall loss and UTF-8 completeness relative to 750K, but Nepali loss slightly worsens, repetition worsens (`0.3028` vs `0.2361` repeated-word fraction), and EOS stopping remains rare (2/17 vs 1/17; 15/17 hit the 80-token cap). Manual inspection of generated responses shows factually wrong answers, language reversal, persona leakage, and broken instruction following; therefore **`checkpoints/gpt2_bilingual_sft_step_1M.pt` is an experimental checkpoint, not a final model**. No further training is authorized until the P0 fixes below are applied and full validation plus semantic evaluation are run. Checkpoints are kept locally and on Kaggle (never committed to GitHub).
 
 ### 🚦 Current Readiness
 
 | Area | Status |
 |---|---|
 | 👤 **Human-mode dataset** | 🔴 Not ready for training. 13 train / 0 validation human approvals so far. |
-| 🤖 **Automated + balanced datasets** | 🟢 Built and hash-verified (automated v2 and balanced v1) |
-| ☁️ **Kaggle training** | 🟢 Completed through 1M cumulative steps in guarded phases (bundle + separately uploaded checkpoints) |
-| 🏆 **Final model** | 🟢 **1M balanced checkpoint** selected over 750K by full comparison |
+| 🤖 **Automated + balanced datasets** | 🟡 Built and hash-verified (automated v2 and balanced v1), but automated-only and not human/semantically verified |
+| ☁️ **Kaggle training** | 🟡 Completed through 1M cumulative phase steps in guarded runs; the 1M → 1.25M notebook remains launch-disabled |
+| ⚠️ **Model status** | 🟡 Experimental 1M balanced checkpoint; not selected by full validation and not release-ready |
 | 🔐 **Checkpoints** | Kept locally and on Kaggle as separate datasets; never in GitHub |
- 
+
+### 🛠️ Immediate Engineering Fixes
+
+1. **Fix SFT turn supervision:** supervise the assistant turn terminator/EOS in `SFTConversationDataset`, align `format_chat_prompt`, and stop generation on EOS instead of hiding `\nuser:` leakage by truncation.
+2. **Make evaluation trustworthy:** make full 2,855-sequence validation the default/reporting requirement, label partial scopes explicitly, score prompts semantically, and measure turn leakage before truncating.
+3. **Clean the data:** resolve the 382 validation records that fail current high-quality training gates, 196 consecutive-assistant records, duplicate IDs, refusal/noise concentration, and document upstream source licenses.
+4. **Harden training/ops:** add SIGINT-safe checkpoint saving, keep the best checkpoint, and keep `RUN_PILOT = False` until the above pass.
+
 ---
  
 ## 🏃 Training & Evaluation Infrastructure

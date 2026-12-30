@@ -20,17 +20,9 @@ def calc_loss_batch(input_batch, target_batch, model, device):
 
 def calc_loss_loader(data_loader, model, device, num_batches=None):
     """
-    Calculate average loss over a DataLoader.
-
-    Args:
-        data_loader: PyTorch DataLoader.
-        model: GPT model.
-        device: CPU or CUDA device.
-        num_batches: Number of batches to evaluate.
-                     If None, evaluates all batches.
-
-    Returns:
-        Average loss.
+    Yo function le DataLoader mathi average loss calculate garcha.
+    DataLoader, model ra device chahinchha; ``num_batches`` None bhaye sabai batches evaluate garcha.
+    Average loss return garcha.
     """
 
     total_loss = 0.0

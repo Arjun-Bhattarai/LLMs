@@ -30,9 +30,8 @@ def prepare(input_path: Path, output_dir: Path, max_examples: int | None,
     train_path, validation_path = output_dir / "train.jsonl", output_dir / "validation.jsonl"
     counts["train_conversations"] = 0
     counts["validation_conversations"] = 0
-    # Hash-based assignment makes the split reproducible and ensures identical
-    # conversations always land on the same side, without holding the 3.8 GB
-    # source (or all normalized conversation bodies) in memory.
+    # Hash-based split reproducible huncha; identical conversation sadhai eutai side ma jancha.
+    # Yaso garda 3.8 GB source ra sabai conversation bodies memory ma hold garnu pardaina.
     with train_path.open("w", encoding="utf-8", newline="\n") as train_stream, \
             validation_path.open("w", encoding="utf-8", newline="\n") as validation_stream:
         for line_number, record in iter_jsonl(input_path):
@@ -65,9 +64,8 @@ def prepare(input_path: Path, output_dir: Path, max_examples: int | None,
             stream.write(json.dumps(conversation.to_dict(), ensure_ascii=False) + "\n")
             counts["validation_conversations" if is_validation else "train_conversations"] += 1
 
-    # Keep both partitions useful for small sample runs. The move is safe:
-    # duplicate fingerprints have already been removed and only one side owns
-    # every unique conversation.
+    # Small sample run ma pani duitai partition useful rakhna yo move garchau.
+    # Duplicate fingerprint pahile nai hataisakeko huncha, tyasaile yo move safe cha.
     if validation_split > 0 and counts["unique_conversations"] >= 2 and (
             counts["train_conversations"] == 0 or counts["validation_conversations"] == 0):
         source_path, destination_path = (

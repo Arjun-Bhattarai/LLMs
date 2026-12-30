@@ -1,8 +1,8 @@
-"""Clean prepared SFT JSONL into a separate, context-safe dataset directory.
+"""Yo file le prepared SFT JSONL clean garera separate, context-safe dataset directory ma save garcha.
 
-Source train/validation files are opened read-only. Exact duplicate conversations
-are removed; assistant answer frequency is measured but never used as a removal
-criterion. Oversized conversations are packed only at complete turn boundaries.
+Source train/validation files read-only kholcha; exact duplicate conversation hataunchha.
+Assistant answer frequency measure matra garcha, removal criteria ko lagi use gardaina.
+Thulo conversation complete turn boundary ma matra pack huncha.
 """
 
 from __future__ import annotations

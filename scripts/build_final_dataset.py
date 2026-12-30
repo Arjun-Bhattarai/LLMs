@@ -1,23 +1,9 @@
-"""Build the final bilingual SFT dataset from explicitly human-approved records only.
+"""Yo file le explicitly human-approved records bata matra final bilingual SFT dataset build garcha.
 
-This builder layers provenance enforcement on top of the D2 manifest/source
-validation in ``dataset_review_d2``:
-
-- A record enters the final dataset only when the *latest* event in the
-  append-only human decision history (D3.1) is ``include`` with a reason.
-- Manifest ``include`` decisions with no human include (Stage D3 AI-baseline
-  suggestions) are excluded and reported separately. They are never treated
-  as human approval.
-- Training records come only from the train split and validation records
-  only from the validation split. Original source lines are preserved
-  byte-for-byte, in source order.
-- Duplicate conversation content (within or across splits) and Unicode
-  replacement characters in approved records fail the build.
-- The build writes a full report set into a new output directory and then
-  exits non-zero when readiness thresholds are not met. A NOT READY build
-  is an inspection artifact; it must not be used for training.
-
-No source dataset, manifest, history, or checkpoint is modified.
+Latest human event (D3.1 history) ``include`` ra reason bhaye matra record lincha; AI-baseline include lai human approval manidaina.
+Train records train split bata, validation records validation split bata matra aunchha; source line byte-for-byte, source order ma preserve huncha.
+Duplicate content wa Unicode replacement character bhaye build fail huncha. Readiness threshold pugena bhane non-zero exit garcha; NOT READY build training ko lagi use nagarne.
+Source dataset, manifest, history ra checkpoint modify gardaina.
 """
 
 from __future__ import annotations

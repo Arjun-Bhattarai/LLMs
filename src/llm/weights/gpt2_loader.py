@@ -214,10 +214,8 @@ def load_pretrained_gpt2(
             f"Unsupported model size: {model_size}"
         )
 
-    # Download/load OpenAI weights. Imported lazily: gpt_download3 pulls in
-    # the optional TensorFlow/requests/tqdm download stack, which is only
-    # needed for this legacy TensorFlow-checkpoint path -- importing this
-    # module (assign/load_weights_into_gpt, most tests) must not require it.
+    # OpenAI weights download/load garna lazy import garchau: gpt_download3 le optional TensorFlow/requests/tqdm stack lyaunchha.
+    # Yo stack yo module import garda chahidaina; assign/load_weights_into_gpt ra tests lai pani require nagarna.
     from gpt_download3 import download_and_load_gpt2
 
     settings, params = download_and_load_gpt2(

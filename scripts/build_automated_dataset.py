@@ -1,44 +1,9 @@
-"""Build an automated-validation dataset (owner-approved policy change, 2026-12-14).
+"""Yo file le automated-validation dataset build garcha (provenance: automated_validation_v1, human haina).
 
-This is the automated counterpart of ``build_final_dataset.py``. It exists
-because the project owner explicitly chose an automated-only policy over
-per-record human approval. Provenance is therefore labelled
-``automated_validation_v1`` everywhere -- never ``human`` -- and the two
-builders must never be mixed in one output directory.
-
-Eligibility is deterministic and conservative. A record is excluded when
-ANY rule fires:
-
-- ``not_sft_structurally_usable`` -- role sequence fails the existing B1
-  ``_sft_compatible`` check, messages are malformed/empty, or there is no
-  non-empty assistant response.
-- ``unicode_replacement_character`` / ``control_character`` /
-  ``standalone_nan_marker`` -- encoding/corruption markers in any message.
-- ``think_block_present`` -- assistant contains a ``<think`` block. The
-  project has no agreed policy for training on internal reasoning text, so
-  the automated pool excludes these records entirely.
-- ``translation_task`` -- any user turn is a translation-task candidate
-  (existing B1 detector). Automated rules cannot verify semantic
-  translation correctness, so these are excluded rather than guessed.
-- ``language_mismatch_candidate`` / ``broken_translation_candidate`` --
-  per-turn B1 language-pair assessment (system instruction, explicit
-  output target, and user language vs assistant language).
-- ``uncertain_assistant_language`` -- any assistant message classifies as
-  ``uncertain`` under the B1 heuristic.
-- Quality flags from the existing B1 ``_quality_flags`` (incomplete,
-  repetitive, prompt-echo, nonsensical/corrupted-text candidates).
-- ``over_context_length`` -- summed GPT-2 BPE content tokens over all
-  messages exceed the 1,024-token context limit.
-- ``duplicate_content`` -- exact canonical message fingerprint already
-  seen (within or across splits; first eligible occurrence wins).
-
-Deterministic passing is NOT semantic quality proof: factual correctness,
-natural Nepali phrasing, and translation adequacy are not established by
-these rules. ``readiness_report`` states this explicitly. The CLI refuses
-to run without ``--i-understand-this-is-automated-not-human``.
-
-No source dataset, manifest, history, or checkpoint is modified. Outputs
-are written only to a fresh output directory (refuses overwrites).
+Yo ``build_final_dataset.py`` ko automated counterpart ho; duita builder kahile pani ekai output directory ma mix nagarne.
+Kunai rule fire bhaye record exclude huncha: ``not_sft_structurally_usable``, ``unicode_replacement_character``/``control_character``/``standalone_nan_marker``, ``think_block_present``, ``translation_task``, ``language_mismatch_candidate``/``broken_translation_candidate``, ``uncertain_assistant_language``, B1 quality flags, ``over_context_length``, ``duplicate_content``.
+Pass hunu bhaneko factual correctness prove gardaina; CLI chalauna ``--i-understand-this-is-automated-not-human`` flag chahincha.
+Source dataset, manifest, history ra checkpoint modify gardaina; output fresh directory ma matra lekhincha (overwrite refuse garcha).
 """
 
 from __future__ import annotations

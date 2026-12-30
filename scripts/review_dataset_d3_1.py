@@ -39,9 +39,8 @@ GROUP_FILES = {
     "quality": "structural_quality_candidates.jsonl",
 }
 PRIORITY_GROUPS = ("mismatch", "translations", "quality", "unflagged")
-# Flags that make a record a poor early-review candidate under nepali-first
-# ordering. This is an ordering aid only: flagged records remain reviewable,
-# and ordering never implies a quality judgment or a decision.
+# Hard flags bhaye record nepali-first ordering ma pachhi jancha.
+# Yo ordering aid matra ho: flagged record pani review ganna milcha, quality judgment wa decision hudaina.
 _HARD_FLAG_PENALTY = {
     "standalone_nan_marker",
     "unicode_replacement_character",
@@ -489,15 +488,11 @@ def _sampled_unflagged(session: dict[str, Any]) -> set[str]:
 
 
 def _nepali_first_key(row: dict[str, Any]) -> tuple[int, int, str]:
-    """Deterministic ordering key for ``--order nepali-first`` (smaller is earlier).
+    """Yo function le ``--order nepali-first`` ko lagi deterministic ordering key return garcha (sano value pahila aunchha).
 
-    Tier order follows the dataset priorities: natural Nepali Devanagari,
-    then genuine-looking code-switching candidates, Romanized Nepali,
-    English, then uncertain. Records carrying hard corruption/structure
-    flags are penalized (+10 tiers) so they surface later in a batch.
-    Within a tier, more assistant turns come first. This is presentation
-    ordering for human review only; it is not a quality score and never
-    creates a decision.
+    Tier order: Nepali Devanagari, mixed/code-switching, Romanized Nepali, English, uncertain.
+    Hard corruption/structure flag bhaye +10 tier penalty; same tier ma dherai assistant turn pahila aunchha.
+    Yo presentation ordering matra ho, quality score hoina ra decision pani create gardaina.
     """
     categories = set(_assistant_language_categories(row))
     if "nepali_devanagari" in categories:
@@ -1197,12 +1192,11 @@ def parse_review_packet(text: str) -> tuple[dict[str, Any], list[tuple[str, str,
 def import_review_packet(
     session: dict[str, Any], packet_path: str | Path, reviewer: str = "reviewer"
 ) -> dict[str, Any]:
-    """Append the filled contiguous prefix of a packet through ``save_decision``.
+    """Yo function le packet ko filled contiguous prefix ``save_decision`` bata append garcha.
 
-    Safety: the packet header must match the live session (history hash,
-    event count, active position), rows must match the active batch items at
-    that position in order, and no filled record may already have a human
-    decision. All filled rows are validated before the first append.
+    Safety: packet header live session sanga match hunuparcha (history hash, event count, active position).
+    Rows active batch sanga order ma milnu parcha ra kunai filled record ma pahile nai human decision hunuhudaina.
+    Pahilo append garnu agadi sabai filled row validate garcha.
     """
     if not isinstance(reviewer, str) or not reviewer.strip():
         raise HumanReviewError("Reviewer name cannot be empty")

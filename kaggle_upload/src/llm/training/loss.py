@@ -4,14 +4,9 @@ import torch.nn.functional as F
 
 def cross_entropy_loss(logits, targets):
     """
-    Calculate next-token prediction cross-entropy loss.
-
-    Args:
-        logits: Tensor of shape (batch_size, seq_len, vocab_size)
-        targets: Tensor of shape (batch_size, seq_len)
-
-    Returns:
-        Scalar cross-entropy loss.
+    Yo function le next-token prediction ko cross-entropy loss calculate garcha.
+    ``logits`` shape (batch_size, seq_len, vocab_size) ra ``targets`` shape (batch_size, seq_len) hunuparcha.
+    Scalar cross-entropy loss return garcha.
     """
 
     logits_flat = logits.flatten(0, 1)

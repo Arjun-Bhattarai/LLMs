@@ -241,9 +241,8 @@ def test_cli_exit_codes(tmp_path):
         "--train", str(fixture["train"]),
         "--validation", str(fixture["validation"]),
     ]
-    # Expected-hash guard: CLI defaults target the protected production
-    # sources, so fixture hashes must be supplied through the API-level
-    # constants; assert the function-level fail-safe instead of the CLI here.
+    # CLI defaults le protected production source target garcha, tyasaile fixture hash API-level constants bata dinuparcha.
+    # Yaha CLI haina, function-level fail-safe nai test garchau.
     report = _build(tmp_path, fixture, "final-cli-check", min_train=1, min_validation=1)
     assert report["readiness_status"] == "READY"
     assert len(base) == 10

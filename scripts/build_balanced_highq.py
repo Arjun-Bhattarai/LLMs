@@ -1,23 +1,8 @@
-"""Build a stricter, token-balanced high-quality subset for a final phase.
+"""Yo file le automated pool (final_dataset_automated_v2) bata stricter, token-balanced high-quality subset build garcha.
 
-Starts from the automated_validation_v1 pool (final_dataset_automated_v2),
-applies additional deterministic quality gates, then token-matches Nepali
-to English. Validation is copied unchanged. Provenance is
-``automated_validation_v1_balanced_highq`` -- never human approval.
-
-Extra gates beyond the automated builder:
-- assistant reply: 8..600 BPE tokens, every assistant turn
-- user turn: at least 2 BPE tokens; at most 8 turns; no adjacent same-role
-  turns beyond the SFT-compatible pattern (checked via _sft_compatible)
-- no B1 quality flags on any assistant turn (incomplete/repetitive/
-  prompt-echo/corrupted-text candidates)
-- assistant language certain for every assistant turn
-- no <think> blocks, no translation tasks, language-pair consistent
-- no replacement/control characters, no standalone nan markers
-- total content <= 1024 BPE tokens
-- exact-duplicate free (canonical fingerprint, within/across splits)
-Rebalance: all passing English + mixed/Romanized; Nepali Devanagari subset
-token-matched to English (deterministic SHA-256 rank, seed 42).
+Pass bhaeka English ra mixed/Romanized sabai lincha; Nepali Devanagari English sanga token-match garera subset lincha (deterministic SHA-256 rank, seed 42). Validation unchanged copy huncha.
+Gates: assistant reply 8..600 BPE tokens, user turn >=2 tokens, max 8 turns, SFT-compatible pattern, B1 quality flag chaina, assistant language certain, no ``<think>``/translation task, total content <=1024 BPE tokens, duplicate chaina.
+Provenance ``automated_validation_v1_balanced_highq`` ho, human approval haina.
 """
 from __future__ import annotations
 import argparse, hashlib, json, re, sys

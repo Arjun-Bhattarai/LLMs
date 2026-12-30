@@ -1,7 +1,7 @@
-"""Separate Supervised Fine-Tuning (SFT) training pipeline for GPT-2.
+"""Yo file le GPT-2 ko lagi separate Supervised Fine-Tuning (SFT) training pipeline dincha.
 
-Reuses the existing GPTModel, GPT2Tokenizer, and atomic checkpoint helpers
-without modifying the WikiText continued-pretraining pipeline.
+Existing ``GPTModel``, ``GPT2Tokenizer`` ra atomic checkpoint helpers reuse garcha.
+WikiText continued-pretraining pipeline modify gardaina.
 """
 
 from __future__ import annotations
@@ -304,11 +304,10 @@ def calc_sft_loss_batch(
     model: torch.nn.Module,
     device: torch.device | str,
 ) -> tuple[torch.Tensor, int]:
-    """Compute assistant-only cross-entropy loss on pre-shifted SFT batches.
+    """Yo function le pre-shifted SFT batch bata assistant-only cross-entropy loss calculate garcha.
 
-    Expects ``batch`` from :class:`SFTBatchAdapter` containing ``input_ids``,
-    ``labels`` (already shifted once, masked with ``-100`` for non-assistant
-    and padding positions), and ``attention_mask``. Does NOT shift again.
+    Batch ma ``input_ids``, ``labels`` (ek patak shift bhaisakeko, non-assistant/padding position ma ``-100``) ra ``attention_mask`` hunuparcha.
+    Yaha feri shift gardaina.
     """
     input_ids = batch["input_ids"].to(device, non_blocking=True)
     labels = batch["labels"].to(device, non_blocking=True)

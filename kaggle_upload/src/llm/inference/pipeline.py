@@ -13,10 +13,8 @@ from llm.decoding.sampling import (
 
 class GPTPipeline:
     """
-    Reusable inference pipeline for the GPT language model.
-
-    Converts user text into tokens, runs the GPT model,
-    generates new tokens, and converts them back to text.
+    Yo reusable GPT language model inference pipeline ho.
+    User text lai token banauchha, GPT model run garcha, new token generate garcha, feri text ma convert garcha.
     """
 
     def __init__(
@@ -76,17 +74,9 @@ class GPTPipeline:
         eos_id=None,
     ):
         """
-        Generate text from a user-provided prompt.
-
-        Args:
-            prompt: User input text.
-            max_new_tokens: Number of tokens to generate.
-            temperature: Sampling temperature.
-            top_k: Optional top-k sampling.
-            eos_id: Optional end-of-sequence token ID.
-
-        Returns:
-            Generated text.
+        Yo function le user prompt bata text generate garcha.
+        ``prompt``, ``max_new_tokens``, ``temperature``, ``top_k`` (optional) ra ``eos_id`` (optional) param huncha.
+        Generated text return garcha.
         """
 
         # Convert prompt → token IDs

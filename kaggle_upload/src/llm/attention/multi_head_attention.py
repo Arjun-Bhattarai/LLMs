@@ -4,10 +4,9 @@ import torch.nn as nn
 
 class MultiHeadAttention(nn.Module):
     """
-    Multi-Head Causal Self-Attention.
-
-    Uses learnable Query, Key, and Value projections.
-    Prevents tokens from attending to future tokens.
+    Yo multi-head causal self-attention class ho.
+    Query, Key ra Value projection learnable huncha.
+    Causal mask le token lai future token hernu rokinchha.
     """
 
     def __init__(
@@ -68,13 +67,9 @@ class MultiHeadAttention(nn.Module):
 
     def forward(self, x, attention_mask=None):
         """
-        Input:
-            x: (batch_size, num_tokens, d_in)
-            attention_mask: optional boolean/0-1 tensor of shape (batch_size, num_tokens)
-                            where True/1 marks valid tokens and False/0 marks padding.
-
-        Output:
-            context_vec: (batch_size, num_tokens, d_out)
+        Input ``x`` ko shape (batch_size, num_tokens, d_in) huncha.
+        ``attention_mask`` optional ho, shape (batch_size, num_tokens); True/1 valid token, False/0 padding.
+        Output ``context_vec`` ko shape (batch_size, num_tokens, d_out) huncha.
         """
 
         batch_size, num_tokens, _ = x.shape

@@ -89,11 +89,10 @@ def load_message_index(path: str | Path, report: Counter) -> dict[str, dict]:
 
 def reconstruct_tree_paths(tree: dict, message_index: dict[str, dict],
                            report: Counter) -> list[list[dict]]:
-    """Reconstruct valid root-to-leaf paths from nested replies.
+    """Yo function le nested replies bata valid root-to-leaf path reconstruct garcha.
 
-    The nested tree defines branch order/structure. Each node is joined back to
-    its flat message row by ID; flat text and metadata are authoritative.
-    Invalid branches are counted and excluded without discarding valid siblings.
+    Nested tree le branch order/structure dincha; node lai flat message row sanga ID bata join garcha.
+    Flat text ra metadata authoritative huncha. Invalid branch count garera exclude garcha, valid sibling chodidaina.
     """
     tree_id = tree.get("message_tree_id") if isinstance(tree, dict) else None
     root = tree.get("prompt") if isinstance(tree, dict) else None

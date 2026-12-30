@@ -13,13 +13,9 @@ from llm.decoding.sampling import (
 
 class GPT2Pipeline:
     """
-    Reusable inference interface for GPT-2.
-
-    Supports:
-    - Original pretrained GPT-2
-    - Fine-tuned / continued-pretrained GPT-2 checkpoint
-    - Tokenization
-    - Text generation
+    Yo reusable GPT-2 inference interface ho.
+    Original pretrained GPT-2 ra fine-tuned/continued-pretraining checkpoint duitai support garcha.
+    Tokenization ra text generation yei class bata huncha.
     """
 
     def __init__(

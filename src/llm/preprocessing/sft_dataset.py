@@ -1,7 +1,7 @@
-"""Utilities for preparing conversational examples for future GPT-2 SFT.
+"""Yo file le GPT-2 SFT ko lagi conversational examples prepare garne utility dincha.
 
-This module deliberately keeps conversational preprocessing separate from the
-plain-text WikiText dataset and introduces no new tokenizer tokens.
+Conversational preprocessing WikiText plain-text dataset bata separate rakheko cha.
+Naya tokenizer token introduce gardaina.
 """
 
 from __future__ import annotations
@@ -97,15 +97,11 @@ def split_conversations(conversations: list[Conversation], validation_split: flo
 
 
 class SFTConversationDataset(Dataset):
-    """Serialize conversations with assistant-only, unshifted token labels.
+    """Yo dataset le conversation serialize garcha ra assistant-only, unshifted token labels dincha.
 
-    ``labels`` aligns with ``input_ids``: assistant content and the final EOT
-    token contain their token IDs; system/user text, role prefixes, newlines,
-    and all other positions contain ``-100``. :class:`SFTBatchAdapter` performs
-    the single causal shift when it forms model inputs and targets.
-
-    Oversized conversations are split only between complete user turns. A
-    single turn that cannot fit is rejected rather than truncated.
+    ``labels`` ``input_ids`` sanga align huncha: assistant content ra final EOT ma token ID huncha; system/user text, role prefix, newline ra baki position ma ``-100`` huncha.
+    ``SFTBatchAdapter`` le model input/target banauchha bela single causal shift lagauchha.
+    Thulo conversation complete user turn ko boundary ma matra split huncha; fit nahune single turn truncate nagari reject huncha.
     """
 
     def __init__(self, conversations: Iterable[Conversation | dict], tokenizer=None,
@@ -263,11 +259,10 @@ class SFTConversationDataset(Dataset):
 
 
 class SFTBatchAdapter:
-    """Pad aligned dataset rows and apply the causal next-token shift once.
+    """Yo adapter le aligned dataset rows pad garcha ra causal next-token shift ek patak matra lagauchha.
 
-    For serialized tokens ``x[0..L-1]``, model inputs are ``x[:-1]`` and
-    targets are the aligned assistant-only labels ``labels[1:]``. The model
-    forward pass and SFT loss consume these aligned tensors without shifting.
+    Serialized tokens ``x[0..L-1]`` bata model input ``x[:-1]``, target ``labels[1:]`` huncha.
+    Forward pass ra SFT loss le yei aligned tensors use garcha, feri shift gardaina.
     """
 
     def __init__(self, pad_id: int = 50256, context_length: int = DEFAULT_MAX_SEQUENCE_LENGTH):

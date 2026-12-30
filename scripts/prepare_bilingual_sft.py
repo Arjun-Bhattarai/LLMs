@@ -1,7 +1,7 @@
-"""Combine cleaned Nepali and OASST1 English SFT data without leakage.
+"""Yo file le cleaned Nepali ra OASST1 English SFT data leakage nagari combine garcha.
 
-Only source train examples feed output training, and only source validation
-examples feed output validation. Existing source files are opened read-only.
+Source train bata output training, source validation bata output validation matra lincha.
+Existing source files read-only kholcha.
 """
 
 from __future__ import annotations
@@ -75,10 +75,9 @@ def validate_messages(record: object) -> tuple[list[dict[str, str]] | None, str 
 
 
 def classify_language(messages: list[dict[str, str]], source: str) -> tuple[str, dict]:
-    """Classify using conversation content, official English provenance, and cues.
+    """Yo function le conversation content, official English provenance ra cues bata language classify garcha.
 
-    System instructions are excluded because both corpora use templated prompts
-    that can be in a different language from the user/assistant conversation.
+    System instruction ignore garcha, kinabhane templated prompt ko language user/assistant conversation bhanda farak huna sakcha.
     """
     text = "\n".join(message["content"] for message in messages
                       if message["role"] in {"user", "assistant"})

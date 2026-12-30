@@ -65,11 +65,8 @@ def create_eval_batches(
     max_batches=None,
 ):
     """
-    Create deterministic, non-overlapping evaluation batches.
-
-    Each batch contains:
-        input  = tokens[i : i + context_length]
-        target = tokens[i + 1 : i + context_length + 1]
+    Yo function le deterministic, non-overlapping evaluation batches banauchha.
+    Input = tokens[i : i + context_length]; target = tokens[i + 1 : i + context_length + 1] huncha.
     """
 
     token_ids = tokenizer.encode(text)

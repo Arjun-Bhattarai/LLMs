@@ -41,6 +41,7 @@ def test_assign_shape_mismatch():
         assign(left, right)
 
 
+@pytest.mark.external
 def test_load_pretrained_gpt2_124m():
     """
     GPT-2 124M should load successfully from
@@ -66,6 +67,7 @@ def test_load_pretrained_gpt2_124m():
     assert len(model.trf_blocks) == 12
 
 
+@pytest.mark.external
 def test_pretrained_model_forward():
     """Loaded GPT-2 model should produce valid logits."""
     pytest.importorskip("gpt_download3")

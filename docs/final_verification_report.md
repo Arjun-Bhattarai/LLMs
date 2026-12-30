@@ -1,5 +1,7 @@
 # Final Verification Report — Nepali-first Bilingual GPT-2 SFT
 
+> 🕐 **Supersession note (2026-12-30):** This report is a historical snapshot from 2026-12-13 (when the human-approved build was 9 train / 0 validation and no training had run). It has been superseded by the automated-validation policy, the automated/balanced dataset builds, and training through 1M cumulative steps documented in the README (see its Audit Report, Evidence Map, and bilingual Known Limitations). Test counts cited below (128 root / 72 bundle) are superseded by the 2026-12-30 re-runs: **140 root passed (138 CPU + 2 external), 72 bundle passed**. Preserve this file as history; do not cite its headline status as current.
+
 Generated: 2026-12-13
 Branch: `main` · Python 3.13.7 · pytest 9.1.1
 

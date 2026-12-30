@@ -50,7 +50,7 @@ The custom GPT-2-compatible architecture loads the official **OpenAI GPT-2 124M*
 | Scaled dot-product self-attention | Continued pretraining on WikiText-103 | Instruction fine-tuning (SFT) |
 | Causal masking and multi-head attention | FP16 mixed-precision training | Padding-aware loss masking |
 | Custom LayerNorm, GELU, FFN | Full checkpointing and resumption | Loss and perplexity evaluation |
-| Learned positional embeddings | Kaggle T4 GPU continuation to 100K steps | Local Ollama-based response scoring |
+| Learned positional embeddings | Kaggle T4 GPU continuation to 100K steps | Legacy Ollama evaluation demo notebook |
 | GPT-2 BPE tokenization | Bilingual Nepali-English SFT | Deterministic baseline-vs-trained comparison |
  
 ---
@@ -88,7 +88,7 @@ The full training environment is considerably larger than the minimal inference 
  
 ## 🧠 Architecture
  
-The model follows a **GPT-2-style decoder-only Transformer**.
+The model is a **standard GPT-2-small decoder-only Transformer implemented from scratch** (no architectural novelty is claimed): [`src/llm/gpt/model.py`](src/llm/gpt/model.py), [`src/llm/attention/multi_head_attention.py`](src/llm/attention/multi_head_attention.py), [`src/llm/transformer/transformer_block.py`](src/llm/transformer/transformer_block.py). The output head is **untied** from the token embedding, so the parameter count is **163,037,184** rather than ~124M for tied GPT-2 (see configuration table below).
  
 ### Data Flow
  
@@ -133,12 +133,25 @@ The model follows a **GPT-2-style decoder-only Transformer**.
 | 📐 **LayerNorm** | Custom implementation that stabilizes training |
 | 🔥 **GELU feed-forward** | Per-token non-linear transformation |
 | 🔁 **Residual connections** | Keep gradients flowing through deep stacks |
- 
+
+### 🏗️ Standard GPT-2 Components vs. This Project's Contributions
+
+**Standard GPT-2 (replicated, not claimed as novel):** decoder-only Transformer · learned token/positional embeddings · causal multi-head self-attention · GELU feed-forward blocks · pre-LN residuals · GPT-2 BPE vocabulary (50,257) · language-model head (untied in this implementation).
+
+**This project's own engineering work:**
+
+- From-scratch PyTorch implementation of the model, attention, blocks, and decoding ([`src/llm/`](src/llm))
+- Mapping official OpenAI GPT-2 TensorFlow checkpoints into the custom model ([`src/llm/weights/gpt2_loader.py`](src/llm/weights/gpt2_loader.py))
+- Continued-pretraining and SFT training infrastructure with resume validation, atomic checkpointing, and metrics ([`src/llm/training/`](src/llm/training))
+- Deterministic dataset builders/audits with provenance labels and SHA-256 manifests ([`scripts/build_automated_dataset.py`](scripts/build_automated_dataset.py), [`scripts/build_balanced_highq.py`](scripts/build_balanced_highq.py), [`scripts/audit_bilingual_sft.py`](scripts/audit_bilingual_sft.py))
+- Bilingual Nepali–English SFT pipeline and checkpoint-comparison harness ([`src/llm/training/sft_trainer.py`](src/llm/training/sft_trainer.py), [`scripts/compare_checkpoints.py`](scripts/compare_checkpoints.py))
+- Test suite and GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
+
 ---
- 
+
 ## ⚙️ Tokenization
  
-The project starts with a simple custom tokenizer to teach preprocessing fundamentals, then moves to the **GPT-2 BPE tokenizer** (via `tiktoken`) for all real training, evaluation, and generation.
+The project starts with a simple custom tokenizer to teach preprocessing fundamentals, then moves to the **GPT-2 BPE tokenizer** (via `tiktoken`, [`src/llm/preprocessing/bpe.py`](src/llm/preprocessing/bpe.py)) for all real training, evaluation, and generation. The legacy word-level tokenizer in `src/llm/preprocessing/tokenizer.py` is educational only and is not used by the active training/inference paths. GPT-2 BPE is inefficient for Devanagari Nepali (roughly 1.5 tokens per character, versus ~0.2 for English) — a known limitation of the bilingual track.
  
 | Property | Value |
 |---|---|
@@ -197,6 +210,8 @@ The main experiment is **continued pretraining**, not training from random initi
 | Precision | FP16 automatic mixed precision |
  
 Every checkpoint stores the **model state, optimizer state, training step, epoch, training loss, validation loss, and configuration**, so training can resume exactly where it stopped.
+
+**Implementation:** [`src/llm/training/trainer.py`](src/llm/training/trainer.py) (`train_model_simple`), [`scripts/train.py`](scripts/train.py), and the Kaggle continuation notebook [`continue_gpt2_training.ipynb`](continue_gpt2_training.ipynb). Checkpoint files (`*.pt`) and result artifacts are gitignored and are **not committed**, so the numeric results below are reported from the original runs and cannot be reproduced from a fresh clone without those artifacts.
  
 ---
  
@@ -204,7 +219,7 @@ Every checkpoint stores the **model state, optimizer state, training step, epoch
  
 The 10K-step checkpoint was continued on a **Tesla T4 GPU on Kaggle**, using the same tokenizer, model configuration, preprocessing, and optimizer settings as the original run.
  
-### Verified 100K Checkpoint
+### Reported 100K Checkpoint (original Kaggle run)
  
 | Metric | Value |
 |---|---:|
@@ -217,7 +232,9 @@ The 10K-step checkpoint was continued on a **Tesla T4 GPU on Kaggle**, using the
 | Batch size | 1 |
 | Learning rate | 1e-5 |
 | Precision | FP16 AMP on CUDA |
- 
+
+> 📝 **Evidence status:** These figures are reported from the original Kaggle T4 run. The 100K WikiText checkpoint and its metrics artifact are **not committed** to this repository (`*.pt` files and `results/` are gitignored; artifacts are kept locally/Kaggle), so this table cannot be re-verified from a fresh clone. Do not confuse this WikiText-100K checkpoint with the separate bilingual-SFT 100K checkpoint used in later SFT comparisons. A later 1M-step WikiText checkpoint exists locally under the same (gitignored) checkpoint storage.
+
 ### Good to Know
  
 | 📌 Topic | Details |
@@ -231,7 +248,9 @@ The 10K-step checkpoint was continued on a **Tesla T4 GPU on Kaggle**, using the
 ---
  
 ## 📊 Results
- 
+
+> 📝 **Evidence status:** The tables in this section report results from the original experiments. The underlying checkpoints and result files are gitignored and **not committed**, so they are not reproducible from a fresh clone alone. The legacy evaluation code is [`scripts/evaluate.py`](scripts/evaluate.py) (note: it hardcodes the checkpoint path `checkpoints/gpt2_wikitext.pt`).
+
 ### 🏆 WikiText-103 Validation (Original vs 10K Continued Pretraining)
  
 | Metric | Original GPT-2 | After 10K Steps |
@@ -283,6 +302,8 @@ The model was also tested on *The Verdict*, a separate corpus that was **not** t
 ## 📱 SMS Spam Classification
  
 The pretrained GPT is fine-tuned for **binary SMS classification** (ham = 0, spam = 1) on the SMS Spam Collection dataset.
+
+> 📓 **Implementation status:** This is a **notebook-based experiment** — [`notebooks/finetuning/finetune_for_classification.ipynb`](notebooks/finetuning/finetune_for_classification.ipynb) (fully executed) and [`notebooks/finetuning/llm_spam_classifier.ipynb`](notebooks/finetuning/llm_spam_classifier.ipynb) (partially executed), using the tracked dataset in `sms_spam_collection/`. The package module `src/llm/finetuning/classifier.py` is currently an empty stub, so there is no reusable classifier API in `src/`. The accuracy table below is reported from those notebook runs.
  
 **Pipeline:** Raw SMS → Tokenization → Padding and truncation → Custom dataset → DataLoader → GPT fine-tuning → Spam / Ham prediction
  
@@ -303,6 +324,8 @@ The pretrained GPT is fine-tuned for **binary SMS classification** (ham = 0, spa
 ## 🎓 Instruction Fine-Tuning
  
 Supervised fine-tuning teaches the model to follow instructions using roughly **1,100 instruction-response examples**.
+
+> 📓 **Implementation status:** This legacy track lives in [`notebooks/instruction_tuning/`](notebooks/instruction_tuning) (using the tracked `instruction-data.json`); several of those notebooks are partially executed or interrupted. The package module `src/llm/instruction_tuning/instruction_tuner.py` is currently an empty stub. The active chat/instruction path for this project is the [Nepali-English Bilingual SFT Track](#-nepali-english-bilingual-sft-track) below, not this legacy notebook track.
  
 | Item | Details |
 |---|---|
@@ -326,9 +349,11 @@ The objective focuses learning on the **response tokens** while ignoring padding
  
 ---
  
-## 🤖 Automated Evaluation with Ollama
- 
+## 🤖 Legacy Ollama Evaluation Demo
+
 Instruction-following responses are scored by a **locally running Ollama model**, with no hosted LLM API required.
+
+> 📓 **Status:** This is a **legacy demo notebook**, [`notebooks/instruction_tuning/evaluate_with_ollama.ipynb`](notebooks/instruction_tuning/evaluate_with_ollama.ipynb), not an active evaluation pipeline — there is no Ollama code in the `src/` or `scripts/` Python modules, and the notebook's last committed outputs contain errors. It requires a local Ollama server (and `psutil`, which is intentionally not in `requirements.txt`). The active bilingual evaluation is [`scripts/compare_checkpoints.py`](scripts/compare_checkpoints.py) (loss/perplexity and heuristic generation checks; see the bilingual status note in the README header).
  
 | Step | Description |
 |:---:|---|
@@ -385,6 +410,12 @@ Quality audits found **translation noise, `<think>` monologues, system-prompt mi
 
 **Human-review workflow improvements:** decision-provenance labels · Nepali-first batch ordering · offline review packets with validated, append-only import · AI or heuristic suggestions are never converted into human approvals.
 
+**Provenance and lineage (audited 2026-12-30):** Source train/validation records (118,014 / 4,377) combine cleaned Nepali ShareGPT-style data (`data/sft_clean`, derived from `data/merged_dataset.jsonl` — upstream source IDs are preserved in that merged file but collapsed to `sft_clean` in final SFT metadata) with English OASST1 conversations (`scripts/prepare_oasst1_english.py` documents the OASST1 dataset card as Apache-2.0; equivalent license documentation for the Nepali upstream sets is **not recorded in this repo and must be verified before redistribution**). The automated builder ([`scripts/build_automated_dataset.py`](scripts/build_automated_dataset.py)) screens deterministically (`automated_validation_v1`, never human-labelled): 69,167 train / 2,855 validation eligible. Token-balanced variants then subsample: **balanced v1** (32,046 train records; the dataset the 1M checkpoint actually trained on) and **balanced highq** (33,340 train records, [`scripts/build_balanced_highq.py`](scripts/build_balanced_highq.py), provenance `automated_validation_v1_balanced_highq`) prepared for the still-disabled 1M → 1.25M notebook — that highq phase has **not** been trained yet. Build reports with SHA-256 hashes live in each dataset's build directory (gitignored data). Deterministic gates do not prove factual correctness or natural Nepali phrasing; the human-mode build remains not-ready (13 train / 0 validation approvals).
+
+**Training configuration:** SFT runs are weights-only chained phases ([`src/llm/training/sft_trainer.py`](src/llm/training/sft_trainer.py), [`scripts/train_sft.py`](scripts/train_sft.py)): context 1,024 · batch size 1 · gradient accumulation 1 · AdamW with warmup (200 steps) and cosine decay to 10% · AMP · periodic checkpoints every 5,000 updates · validation every 5,000 updates on the **first 20 validation batches only** (a noisy monitoring slice — not a quality estimate; see limitations). Each phase restarts optimizer/scheduler/scaler fresh, so a checkpoint's stored `global_step` counts **that phase only** (e.g. the "1M" file stores 250,000) while the filename encodes cumulative steps. The 1M phase ran 250,000 updates over ~32K records (≈7.8 epochs; LR 5e-6).
+
+**Checkpoint comparison evidence (local artifacts, gitignored):** On the older **full** 4,377-record validation (`results/stage_c_full_evaluation`): WikiText-1M baseline loss 2.7078 (Nepali 1.9584 / English 4.4599), SFT-10K 1.4698 (1.0141 / 2.6141), SFT-100K 1.4817 (0.7490 / **3.3630** — English already degrading). Partial 20-batch monitoring during the automated-v2 continuation showed the same pattern (English 3.4372 → 4.2388 by 300K cumulative). The latest 750K-vs-1M comparison is the partial 200-batch table below. No checkpoint has passed a full-validation + semantic evaluation, and none is claimed verified.
+
 ### 🏁 Training Journey to 1M Steps
 
 | Phase | Starting weights | Dataset | Steps added | Cumulative |
@@ -408,6 +439,14 @@ Each phase starts with fresh optimizer/scheduler state: true resume cannot exten
 | EOS stopping | 1/17 | 2/17 | ✅ slightly better |
 
 **This is a partial comparison, not a full-validation result or model-selection proof.** `results/cmp_750_1M_full200/evaluation_config.json` reports `scope: partial`, 200/2,855 sequences, and 61,932 supervised tokens. On that slice, 1M improves overall loss and UTF-8 completeness relative to 750K, but Nepali loss slightly worsens, repetition worsens (`0.3028` vs `0.2361` repeated-word fraction), and EOS stopping remains rare (2/17 vs 1/17; 15/17 hit the 80-token cap). Manual inspection of generated responses shows factually wrong answers, language reversal, persona leakage, and broken instruction following; therefore **`checkpoints/gpt2_bilingual_sft_step_1M.pt` is an experimental checkpoint, not a final model**. No further training is authorized until the P0 fixes below are applied and full validation plus semantic evaluation are run. Checkpoints are kept locally and on Kaggle (never committed to GitHub).
+
+### ⚠️ Known Limitations (bilingual SFT)
+
+- **SFT turn-supervision bug:** `_encode_messages` in [`src/llm/preprocessing/sft_dataset.py`](src/llm/preprocessing/sft_dataset.py) masks the newline after assistant content (`-100`); only the final EOT is supervised, so the model is never trained to emit a clean turn ending. Evaluation/inference truncate at `"\nuser:"`, hiding turn leakage instead of measuring it. Existing tests assert the current masking, so the bug is codified. Fixing it changes training semantics and needs retraining — not done in the audit phases.
+- **Tokenizer:** GPT-2 BPE needs ~1.55 tokens per Devanagari character (vs ~0.22 for English) and produces many single-byte tokens, shrinking the effective Nepali context and truncating Nepali generations at small token budgets. A Nepali-aware tokenizer is a separate v2 effort (new embeddings/head + retraining), not a patch.
+- **Validation mismatch:** highq validation was copied unchanged, so 382/2,855 validation records fail the stricter highq training gates (350 assistant-too-long). Train/validation distributions therefore differ by design-of-record, and 20-batch monitoring loss (~0.87) wildly understates 200-batch loss (~1.74).
+- **Data quality:** automated-only provenance (no human semantic verification); 196 highq train records have consecutive assistant turns; 191 duplicate record IDs; refusal/denial-style assistant turns are over-represented; upstream Nepali dataset licenses are undocumented in this repo (see provenance note above).
+- **Model quality:** current checkpoints fail basic factual (e.g. capital-of-Nepal), language-adherence, translation-direction, arithmetic, system-format, and EOS-stopping checks on the fixed prompt set, and repeat heavily. English degraded during the Nepali-heavy phases and only partially recovered on validation loss after balancing — outputs remain unusable in both languages. Do not launch the pending 250K-step phase until the Immediate Engineering Fixes below are done and short corrected runs beat the current checkpoints on full + semantic evaluation.
 
 ### 🚦 Current Readiness
 
@@ -446,14 +485,15 @@ Each phase starts with fresh optimizer/scheduler state: true resume cannot exten
  
 ## 🧪 Testing
  
-The repository includes automated tests for every major component, so each piece can be verified independently.
- 
+The repository has a pytest suite (**140 tests**: 138 CPU-compatible tests plus 2 external-weight tests in `tests/weights/test_gpt2_loader.py` marked `@pytest.mark.external`, because they need the legacy TensorFlow GPT-2 download stack and local weights) and a **72-test Kaggle bundle suite** (`kaggle_upload/tests/`). CI runs on GitHub Actions with Python 3.11 (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)): the CPU job runs everything except the external tests, and a separate job runs the external tests so skips/failures stay visible instead of being hidden. Test configuration lives in [`pytest.ini`](pytest.ini) and [`tests/conftest.py`](tests/conftest.py).
+
 | 🧩 Covered Area | 🧩 Covered Area | 🧩 Covered Area |
 |---|---|---|
-| Attention | Decoding | Fine-tuning |
-| GPT model | Inference | Instruction tuning |
-| Preprocessing | Training | Transformer blocks |
-| Weight loading | Kaggle upload bundle | |
+| Attention | Decoding | GPT model |
+| Inference | Preprocessing | Training (incl. SFT pipeline) |
+| Transformer blocks | Weight loading | Kaggle upload bundle |
+
+> 📝 **Coverage notes:** The former 0-byte placeholder tests for finetuning/config/instruction_tuning were deleted during the 2026-12-30 cleanup (they collected 0 tests), and several legacy demo-style files under `tests/` define a `main()` instead of pytest tests (0 collected). The corresponding SMS/instruction implementations are notebook-based (see above), so they have no package-level test coverage yet.
  
 ---
  
@@ -482,7 +522,7 @@ The repository includes automated tests for every major component, so each piece
 | 5️⃣ | **Continued pretraining** on WikiText-103 |
 | 6️⃣ | **Checkpointing and training resumption** |
 | 7️⃣ | **Branches into:** 🎲 Text generation · 📱 SMS classification · 🎓 Instruction SFT · 🇳🇵 Bilingual SFT |
-| 8️⃣ | **Evaluation and results** (including Ollama scoring) |
+| 8️⃣ | **Evaluation and results** (checkpoint comparison; legacy Ollama demo notebook) |
  
 ---
  
@@ -508,27 +548,27 @@ Add it as an SSE server named "LLMs Docs" in your tool's MCP settings. Compatibl
  
 | Milestone | Status |
 |---|:---:|
-| GPT-2 124M architecture implemented and tested | ✅ |
-| OpenAI GPT-2 weights loaded into the custom model | ✅ |
-| WikiText-103 continued pretraining (10K steps) | ✅ |
-| Kaggle continuation (20K and 100K total steps) | ✅ |
-| Text generation with temperature and top-k | ✅ |
-| SMS spam classification fine-tuning | ✅ |
-| Instruction fine-tuning | ✅ |
-| Automated Ollama evaluation | ✅ |
-| Bilingual SFT pipeline implemented and tested | ✅ |
-| Checkpoint comparison tool and UTF-8 inference pipeline | ✅ |
-| Automated-validation dataset builder | ✅ |
-| Synchronized Kaggle deployment bundle | ✅ |
+| GPT-2-small architecture implemented from scratch and tested (standard GPT-2 replica; untied head, 163M params) | ✅ Implemented |
+| OpenAI GPT-2 weights loaded into the custom model | ✅ Implemented |
+| WikiText-103 continued pretraining (10K steps) | 📝 Reported (checkpoint/results not committed) |
+| Kaggle continuation (100K reported; 1M-step WikiText checkpoint kept locally) | 📝 Reported (artifacts not committed) |
+| Text generation with temperature and top-k | ✅ Implemented |
+| SMS spam classification fine-tuning | 📓 Notebook experiment |
+| Instruction fine-tuning (legacy track) | 📓 Legacy notebooks |
+| Ollama evaluation | 📓 Legacy demo notebook (requires local Ollama server) |
+| Bilingual SFT pipeline implemented and tested | ✅ Implemented (model quality: experimental — see status note at top) |
+| Checkpoint comparison tool and UTF-8 inference pipeline | ✅ Implemented |
+| Automated-validation dataset builder | ✅ Implemented |
+| Synchronized Kaggle deployment bundle | ✅ Implemented (72 bundle tests pass) |
 | Human-review dataset (31 events so far) | 🔄 In progress |
-| Bilingual SFT pilot (100K → 300K steps) | ⏳ Awaiting launch |
+| Bilingual SFT training (through 1M cumulative phase steps) | 🟡 Experimental checkpoints (partial evaluation only — see above) |
  
 ### 📊 Summary of the Original Experiment
  
 | Metric | Value |
 |---|---|
-| Model | GPT-2 124M |
-| Parameters | 163M |
+| Model | GPT-2-small architecture (untied output head) |
+| Parameters | 163,037,184 |
 | Dataset | WikiText-103 |
 | Training type | Continued pretraining |
 | Baseline steps | 10,000 |
@@ -536,9 +576,50 @@ Add it as an SSE server named "LLMs Docs" in your tool's MCP settings. Compatibl
 | Improvement | **35.38%** |
  
 The project traces a full journey: from implementing Transformer components by hand, to loading a real pretrained GPT-2, adapting it to a new corpus, and extending it to a bilingual chat model.
- 
+
+### 🧭 Evidence Map
+
+Status key — **Implemented:** code in this repo · **Reported:** results from original runs whose checkpoints/result files are gitignored and not committed · **Notebook:** implemented as an executed/interactive notebook · **External:** separate repository.
+
+| Claim | Implementation | Status |
+|---|---|---|
+| GPT-2 architecture (from scratch) | [`src/llm/gpt/model.py`](src/llm/gpt/model.py), [`src/llm/attention/multi_head_attention.py`](src/llm/attention/multi_head_attention.py), [`src/llm/transformer/`](src/llm/transformer) | Implemented (standard GPT-2 replica; untied head) |
+| Pretrained GPT-2 weight loading | [`src/llm/weights/gpt2_loader.py`](src/llm/weights/gpt2_loader.py) | Implemented (124M exercised; larger configs defined) |
+| Tokenization | [`src/llm/preprocessing/bpe.py`](src/llm/preprocessing/bpe.py) (tiktoken GPT-2 BPE) | Implemented |
+| WikiText-103 continued pretraining + results | [`src/llm/training/trainer.py`](src/llm/training/trainer.py), [`scripts/train.py`](scripts/train.py), [`continue_gpt2_training.ipynb`](continue_gpt2_training.ipynb) | Implemented; numeric results Reported |
+| SMS spam classification | [`notebooks/finetuning/`](notebooks/finetuning), `sms_spam_collection/` | Notebook |
+| Legacy instruction fine-tuning | [`notebooks/instruction_tuning/`](notebooks/instruction_tuning) | Notebook (legacy; superseded by bilingual SFT) |
+| Ollama scoring | [`notebooks/instruction_tuning/evaluate_with_ollama.ipynb`](notebooks/instruction_tuning/evaluate_with_ollama.ipynb) | Notebook (legacy demo; needs local Ollama server) |
+| Nepali–English bilingual SFT | [`scripts/build_automated_dataset.py`](scripts/build_automated_dataset.py), [`scripts/build_balanced_highq.py`](scripts/build_balanced_highq.py), [`src/llm/training/sft_trainer.py`](src/llm/training/sft_trainer.py), [`scripts/train_sft.py`](scripts/train_sft.py), [`scripts/compare_checkpoints.py`](scripts/compare_checkpoints.py) | Implemented; checkpoint quality experimental (see status note at top) |
+| Tests / CI | [`pytest.ini`](pytest.ini), [`tests/conftest.py`](tests/conftest.py), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Implemented (140 root tests; 72 bundle tests) |
+| Retrieval-augmented generation (RAG) | Separate repository (below) | External — not in this codebase |
+
+> 📓 **Notebook execution status (verified 2026-12-30):** 11 standalone educational notebooks under `notebooks/` execute end-to-end locally. `notebooks/preprocessing/data_preprocessing.ipynb` currently fails (a `Tokenizer` shadowing bug in a cell that was skipped in the committed run), and the `%run`-chain notebooks assume the working directory is `notebooks/` and currently fail on a CPU/CUDA device mismatch in their generation cells. Fine-tuning/instruction-training notebooks additionally require downloads, TensorFlow weight loading, or long training runs, and the Kaggle notebooks require Kaggle mounts/GPU sessions; those were not re-executed. Committed outputs in partially executed notebooks may therefore be stale.
+
 ---
- 
+
+## 🔍 Audit Report (2026-12-30)
+
+Independent audit of this repository against three external findings (architecture novelty, testing/CI, README evidence), executed in six phases. Summary:
+
+| # | Finding | Resolution | Status |
+|---|---|---|---|
+| 1 | GPT-2 architecture is standard, not novel | Documented as a from-scratch standard GPT-2-small replica with an untied head (163,037,184 params); own engineering contributions listed separately (Architecture section) | ✅ Addressed (documentation) |
+| 2 | No CI | GitHub Actions workflow (`.github/workflows/ci.yml`): Python 3.11, CPU PyTorch, CPU test job + separate external-weight job | ✅ Added (observe first remote run after push) |
+| 3 | Test files blocked by unresolved imports | `pytest.ini` `pythonpath` (`src`, `.`, `scripts`) + `tests/conftest.py` (root and Kaggle bundle) + explicit `scripts` package; verified under `--import-mode=importlib` from a different working directory | ✅ Addressed |
+| 4 | External/GPU/checkpoint-dependent tests mixed into suite | The 2 GPT-2 weight-loading tests are marked `@pytest.mark.external` and run in a separate CI job — visible, not hidden | ✅ Separated |
+| 5 | Notebooks unexecuted / stale / interrupted | All 27 notebooks audited: 11 freshly executed and passing; `data_preprocessing` fails (cell bug); `%run`-chain notebooks fail (CPU/CUDA mismatch); Kaggle/training/Ollama notebooks blocked as documented. Committed outputs were **not** overwritten | ⚠️ Documented (fixes pending) |
+| 6 | README claims exceed committed evidence (RAG, "verified 100K", Ollama, SMS/instruction modules, test coverage) | Corrected in place: results labeled *Reported* (artifacts gitignored, not committed), Ollama/SMS/instruction labeled notebook/legacy, testing stated with actual counts, and an Evidence Map added. RAG is the author's **next, separate** project (built after this LLM) | ✅ Addressed |
+| 7 | Bilingual SFT quality & provenance | Provenance (automated, not human), training configurations, checkpoint comparisons, and known limitations documented above. Checkpoints remain **experimental**; the 1M → 1.25M run stays launch-disabled | ⚠️ Documented, **not fixed** (SFT newline bug + tokenizer need an approved retrain/v2) |
+
+**Verified results (2026-12-30, local re-run):** root suite **140 passed** (138 CPU + 2 external), 0 failed; Kaggle bundle suite **72 passed**; all relative README links resolve.
+
+**Cleanup (2026-12-30):** deleted scratch diagnostics (`inspect_checkpoint.py`, `inspect_sft_data.py`, `test_next_token.py`), three 0-byte placeholder test files, and `__pycache__` caches. Untouched by design: `notebooks/`, `src/llm/`, `kaggle_upload/`, `checkpoints/`, `data/`, and `results/`.
+
+**Remaining manual verification:** observe the first GitHub Actions run after push; decide on the SFT turn-supervision fix + retrain experiment; human review of bilingual data; verify upstream Nepali dataset licenses before redistribution. (The OS-locked `.pytest_cache/` directory is gitignored cache and could not be removed.)
+
+---
+
 ## 👨‍💻 Author
  
 Built by **Arjun Bhattarai** as a deep learning systems project focused on understanding the internal mechanics of modern LLMs.
@@ -549,11 +630,13 @@ Built by **Arjun Bhattarai** as a deep learning systems project focused on under
  
 ## 🔗 Next Project
  
-### 📚 RAG From Scratch
- 
-Extends this LLM foundation into a retrieval-augmented generation system covering retrieval, reranking, query transformation, advanced indexing, CRAG, Self-RAG, long-context processing, and local LLM inference.
- 
-👉 **[RAG-with-LangChain](https://github.com/Arjun-Bhattarai/RAG-with-LangChain)**
+### 📚 RAG From Scratch — my next project (separate repository)
+
+After completing this GPT-style LLM project, I built a **separate** retrieval-augmented generation system as my next project. It extends the LLM foundations explored here into a RAG system covering retrieval, reranking, query transformation, advanced indexing, CRAG, Self-RAG, long-context processing, and local LLM inference.
+
+> 📝 **Scope note:** The RAG system lives in its own repository (link below) and is **not part of this codebase** — there is no retrieval/RAG implementation in this repo. It is listed here only as the author's next project after this LLM.
+
+👉 **[RAG-with-LangChain](https://github.com/Arjun-Bhattarai/RAG-with-LangChain) — separate repository**
  
 ---
  

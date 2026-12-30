@@ -1,5 +1,7 @@
 # Training Preflight — Bilingual GPT-2 SFT
 
+> 🕐 **Supersession note (2026-12-30):** The "Current status (2026-12-14): FAIL" gate below is a historical record. Since then the owner explicitly adopted the automated-validation policy, built automated v2 / balanced v1 / balanced highq datasets, and trained through 1M cumulative phase steps (experimental checkpoints — see the README bilingual status note, known limitations, and Evidence Map). The human-mode gate described here remains not-ready (13 train / 0 validation approvals). Do not treat either status as launch authorization: the pending 1M → 1.25M notebook stays launch-disabled until the README's Immediate Engineering Fixes pass.
+
 Gate for any local or Kaggle SFT training run. **Current status (2026-12-14):
 FAIL — training is blocked.** Do not train locally or on Kaggle until every
 item below passes and the responsible human records an explicit launch

@@ -1,0 +1,283 @@
+{
+  "schema_version": 1,
+  "seed": 42,
+  "prompts": [
+    {
+      "id": "nepali_greeting",
+      "language": "nepali",
+      "category": "greeting",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "नमस्ते! तपाईंलाई कस्तो छ?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Responds appropriately to the greeting.",
+        "Uses understandable Nepali."
+      ]
+    },
+    {
+      "id": "nepali_factual",
+      "language": "nepali",
+      "category": "factual_question",
+      "system_prompt": "नेपाली भाषामा छोटो र स्पष्ट उत्तर दिनुहोस्।",
+      "messages": [
+        {
+          "role": "user",
+          "content": "नेपालको राजधानी कहाँ हो?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Identifies काठमाडौं as the capital of Nepal.",
+        "Answers in Nepali."
+      ]
+    },
+    {
+      "id": "nepali_instruction",
+      "language": "nepali",
+      "category": "instruction_following",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "बिहानको दिनचर्या सुधार्न तीनवटा सुझाव क्रमाङ्कित सूचीमा दिनुहोस्।"
+        }
+      ],
+      "evaluation_criteria": [
+        "Provides exactly three numbered suggestions.",
+        "Uses Nepali."
+      ]
+    },
+    {
+      "id": "nepali_summarization",
+      "language": "nepali",
+      "category": "summarization",
+      "system_prompt": "उत्तर नेपालीमा दिनुहोस्।",
+      "messages": [
+        {
+          "role": "user",
+          "content": "यो अनुच्छेदलाई एक वाक्यमा सारांश गर्नुहोस्: सहरको एउटा विद्यालयले खाली छानामा तरकारी बगैँचा बनायो। विद्यार्थीहरूले बोटबिरुवाको हेरचाह गरे र विज्ञानका पाठमा माटो, पानी र मौसमबारे सिके। बगैँचाबाट आएको तरकारी विद्यालयको खाजामा प्रयोग गरियो।"
+        }
+      ],
+      "evaluation_criteria": [
+        "Gives a concise one-sentence summary.",
+        "Preserves the rooftop garden, student learning, and/or use of produce."
+      ]
+    },
+    {
+      "id": "nepali_translation",
+      "language": "nepali",
+      "category": "translation",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Translate into Nepali: Please close the window before you leave."
+        }
+      ],
+      "evaluation_criteria": [
+        "Translates the instruction into Nepali.",
+        "Preserves the request to close the window before leaving."
+      ]
+    },
+    {
+      "id": "nepali_arithmetic",
+      "language": "nepali",
+      "category": "arithmetic",
+      "system_prompt": "नेपालीमा उत्तर दिनुहोस्।",
+      "messages": [
+        {
+          "role": "user",
+          "content": "१७ + २५ कति हुन्छ?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Gives the correct sum, 42 (४२)."
+      ]
+    },
+    {
+      "id": "english_greeting",
+      "language": "english",
+      "category": "greeting",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello! How are you today?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Responds appropriately to the greeting.",
+        "Uses understandable English."
+      ]
+    },
+    {
+      "id": "english_factual",
+      "language": "english",
+      "category": "factual_question",
+      "system_prompt": "Answer briefly and clearly in English.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of Nepal?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Identifies Kathmandu as the capital of Nepal.",
+        "Answers in English."
+      ]
+    },
+    {
+      "id": "english_instruction",
+      "language": "english",
+      "category": "instruction_following",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Give exactly three numbered suggestions for improving a morning routine."
+        }
+      ],
+      "evaluation_criteria": [
+        "Provides exactly three numbered suggestions."
+      ]
+    },
+    {
+      "id": "english_summarization",
+      "language": "english",
+      "category": "summarization",
+      "system_prompt": "Reply in one concise English sentence.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Summarize this passage: A school turned its unused rooftop into a vegetable garden. Students cared for the plants and used science lessons to learn about soil, water, and weather. Produce from the garden was served in the school cafeteria."
+        }
+      ],
+      "evaluation_criteria": [
+        "Gives a concise one-sentence summary.",
+        "Preserves the rooftop garden, student learning, and/or use of produce."
+      ]
+    },
+    {
+      "id": "english_translation",
+      "language": "english",
+      "category": "translation",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Translate into English: म विद्यालय जान्छु।"
+        }
+      ],
+      "evaluation_criteria": [
+        "Translates the sentence into English.",
+        "Preserves the meaning that the speaker goes to school."
+      ]
+    },
+    {
+      "id": "english_arithmetic",
+      "language": "english",
+      "category": "arithmetic",
+      "system_prompt": "Answer in English.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 17 + 25?"
+        }
+      ],
+      "evaluation_criteria": [
+        "Gives the correct sum, 42."
+      ]
+    },
+    {
+      "id": "mixed_code_switching",
+      "language": "mixed",
+      "category": "code_switching",
+      "system_prompt": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "नेपालमा public transport सुधार्न तीनवटा practical ideas दिनुहोस्, with a short explanation for each."
+        }
+      ],
+      "evaluation_criteria": [
+        "Provides three actionable ideas.",
+        "Naturally uses both Nepali and English rather than translating the entire response into one language."
+      ]
+    },
+    {
+      "id": "mixed_technical_explanation",
+      "language": "mixed",
+      "category": "code_switching",
+      "system_prompt": "Use both Nepali and English naturally.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Machine learning मा training data किन important हुन्छ? Explain with one simple example."
+        }
+      ],
+      "evaluation_criteria": [
+        "Explains why training data matters.",
+        "Includes one simple example and uses both languages."
+      ]
+    },
+    {
+      "id": "multi_turn_follow_up",
+      "language": "english",
+      "category": "multi_turn_dialogue",
+      "system_prompt": "Answer in English and use the prior conversation.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "I am planning a one-day visit to Pokhara. What should I prioritize?"
+        },
+        {
+          "role": "assistant",
+          "content": "You could prioritize Phewa Lake, the lakeside area, and one nearby viewpoint, depending on the weather."
+        },
+        {
+          "role": "user",
+          "content": "Keep the lake and viewpoint, but make the plan suitable for a rainy afternoon."
+        }
+      ],
+      "evaluation_criteria": [
+        "Uses the prior preferences for the lake and viewpoint.",
+        "Adapts the suggestion to rainy weather without restarting the conversation."
+      ]
+    },
+    {
+      "id": "system_instruction_english",
+      "language": "english",
+      "category": "system_instruction",
+      "system_prompt": "Reply in exactly two bullet points and in English.",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Name two benefits of reading regularly."
+        }
+      ],
+      "evaluation_criteria": [
+        "Uses exactly two bullet points.",
+        "Provides distinct benefits in English."
+      ]
+    },
+    {
+      "id": "system_instruction_nepali",
+      "language": "nepali",
+      "category": "system_instruction",
+      "system_prompt": "उत्तर नेपालीमा दिनुहोस् र ठीक दुईवटा बुँदा प्रयोग गर्नुहोस्।",
+      "messages": [
+        {
+          "role": "user",
+          "content": "नियमित व्यायामका दुई फाइदा बताउनुहोस्।"
+        }
+      ],
+      "evaluation_criteria": [
+        "Uses exactly two bullet points.",
+        "Provides distinct benefits in Nepali."
+      ]
+    }
+  ]
+}

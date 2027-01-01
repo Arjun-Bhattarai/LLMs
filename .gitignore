@@ -107,7 +107,10 @@ data/**/language_distribution.json
 data/**/samples.json
 
 # Downloaded or generated dataset directories (including reports and samples).
-/data/evaluation/
+# Exception: the fixed evaluation prompt set is a versioned test fixture
+# (loaded by tests/inference/test_pipeline.py via scripts/compare_checkpoints.py)
+/data/evaluation/*
+!/data/evaluation/stage_b2_prompts.json
 data/oasst1_raw/
 data/oasst1_english/
 data/sft/

@@ -1,3 +1,8 @@
+"""
+Yo file le official GPT-2 weights custom GPTModel ma load garcha.
+NumPy params lai PyTorch parameter ma assign garda shape check garcha.
+"""
+
 import sys
 from pathlib import Path
 

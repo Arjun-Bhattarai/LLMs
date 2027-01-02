@@ -1,3 +1,8 @@
+"""
+Yo file le LayerNorm, FeedForward ra TransformerBlock dincha.
+Attention ra FFN lai residual sanga jodera ek transformer block banauchha.
+"""
+
 import torch
 import torch.nn as nn
 

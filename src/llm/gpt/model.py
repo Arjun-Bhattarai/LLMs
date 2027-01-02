@@ -1,3 +1,8 @@
+"""
+Yo file le GPTModel class dincha.
+Token+position embedding, transformer block ra output head jodera forward pass chalauchha.
+"""
+
 import torch
 import torch.nn as nn
 

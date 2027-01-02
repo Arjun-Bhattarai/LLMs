@@ -1,3 +1,8 @@
+"""
+Yo file le cross-entropy loss ra perplexity calculate garcha.
+Logits ra target flatten garera F.cross_entropy loss return garcha.
+"""
+
 import torch
 import torch.nn.functional as F
 

@@ -1,3 +1,8 @@
+"""
+Yo file le text generation (decoding) ko lagi token convert ra sampling function dincha.
+Temperature/top-k/greedy bata next token generate garcha, KV cache chaina.
+"""
+
 import math
 
 import torch

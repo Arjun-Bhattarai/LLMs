@@ -1,3 +1,8 @@
+"""
+Yo file le GPT2Tokenizer class dincha.
+Tiktoken GPT-2 BPE le text lai token ID ra token lai text banauchha.
+"""
+
 import tiktoken
 
 

@@ -1,3 +1,8 @@
+"""
+Yo file le MultiHeadAttention class dincha.
+Causal mask ra padding mask lagayera Query/Key/Value bata attention context_vec banauchha.
+"""
+
 import torch
 import torch.nn as nn
 

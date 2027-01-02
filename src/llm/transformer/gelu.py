@@ -1,3 +1,8 @@
+"""
+Yo file le GELU activation class dincha.
+Feed-forward ma use hune GELU math yei file ma cha.
+"""
+
 import torch
 import torch.nn as nn
 import math

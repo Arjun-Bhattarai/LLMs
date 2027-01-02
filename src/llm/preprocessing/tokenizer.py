@@ -1,3 +1,8 @@
+"""
+Yo file le simple word-level Tokenizer ra build_vocabulary dincha (legacy/educational).
+Active training/inference le yo use gardaina; GPT2Tokenizer (bpe.py) use huncha.
+"""
+
 import re
 from typing import Dict, List
 

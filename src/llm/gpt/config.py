@@ -1,3 +1,8 @@
+"""
+Yo file le GPT-2 124M ko config dincha.
+Layers, heads, embedding size, context length jasta setting yei dict ma chan.
+"""
+
 GPT_CONFIG_124M = {
     "vocab_size": 50257,
     "context_length": 1024,
